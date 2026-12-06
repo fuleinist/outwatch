@@ -1,0 +1,374 @@
+"""Standard-library ThreadingHTTPServer exposing the outwatch JSON API and static UI."""
+
+from __future__ import annotations
+
+import json
+import mimetypes
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlparse
+
+from outwatch import __version__
+from outwatch.networks import get_network, list_networks
+from outwatch.normalize import ensure_aware, to_iso
+from outwatch.postcodes import is_valid_postcode, resolve_postcode
+from outwatch.store import OutageStore
+
+DEFAULT_STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+
+_STATE_PRIORITY = {
+    "unavailable": 4,
+    "stale": 3,
+    "delayed": 2,
+    "live": 1,
+}
+
+
+@dataclass
+class ServerContext:
+    """Shared dependencies injected into HTTP request handlers."""
+
+    store: OutageStore
+    static_dir: Path = DEFAULT_STATIC_DIR
+    fixtures_mode: bool = False
+    now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
+
+    def is_sample_data(self) -> bool:
+        """Return True when serving fixture/sample data."""
+        if self.fixtures_mode:
+            return True
+        latest = self.store.read_latest_json()
+        return bool(latest and latest.get("sample_data"))
+
+
+def _sort_outages(
+    outages: list[dict[str, Any]], postcode: str | None = None
+) -> list[dict[str, Any]]:
+    def key(rec: dict[str, Any]) -> tuple[int, int, int, str]:
+        pc_match = 0 if (postcode and postcode in (rec.get("postcodes") or [])) else 1
+        kind_rank = 0 if rec.get("kind") == "unplanned" else 1
+        customers = rec.get("customers_affected")
+        cust_rank = -(customers if isinstance(customers, int) else -1)
+        started = str(rec.get("started_at") or "")
+        return (pc_match, kind_rank, cust_rank, started)
+
+    return sorted(outages, key=key)
+
+
+def build_health_payload(ctx: ServerContext) -> dict[str, Any]:
+    """Build JSON response for GET /api/health."""
+    now = ensure_aware(ctx.now_fn())
+    return {
+        "ok": True,
+        "version": __version__,
+        "now": to_iso(now),
+        "sample_data": ctx.is_sample_data(),
+    }
+
+
+def build_coverage_payload(ctx: ServerContext) -> dict[str, Any]:
+    """Build JSON response for GET /api/coverage."""
+    now = ensure_aware(ctx.now_fn())
+    items: list[dict[str, Any]] = []
+    for net in list_networks():
+        if net.collected:
+            st = ctx.store.get_network_state(net.id, now)
+            items.append(
+                {
+                    "id": net.id,
+                    "name": net.name,
+                    "states": list(net.states),
+                    "collected": True,
+                    "status": st["state"],
+                    "fetched_at": st["fetched_at"],
+                    "age_seconds": st["age_seconds"],
+                    "record_count": st["record_count"],
+                    "source_url": net.source_url,
+                    "note": net.note,
+                    "error": st["error"],
+                }
+            )
+        else:
+            items.append(
+                {
+                    "id": net.id,
+                    "name": net.name,
+                    "states": list(net.states),
+                    "collected": False,
+                    "status": net.default_status,
+                    "fetched_at": None,
+                    "age_seconds": None,
+                    "record_count": 0,
+                    "source_url": net.source_url,
+                    "note": net.note,
+                    "error": None,
+                }
+            )
+    return {
+        "networks": items,
+        "now": to_iso(now),
+        "sample_data": ctx.is_sample_data(),
+    }
+
+
+def build_lookup_payload(ctx: ServerContext, postcode: str) -> dict[str, Any]:
+    """Build JSON response for GET /api/lookup?postcode=XXXX."""
+    now = ensure_aware(ctx.now_fn())
+    res = resolve_postcode(postcode, ctx.store)
+    net_entries: list[dict[str, Any]] = []
+    collected_states: list[dict[str, Any]] = []
+
+    ambiguous_unindexed = len(res.network_ids) > 1 and any(
+        (n := get_network(nid)) is not None and not n.collected
+        for nid in res.network_ids
+    )
+
+    for nid in res.network_ids:
+        net = get_network(nid)
+        if net is None:
+            continue
+        if net.collected:
+            st = ctx.store.get_network_state(net.id, now)
+            net_entries.append(
+                {
+                    "id": net.id,
+                    "name": net.name,
+                    "collected": True,
+                    "status": st["state"],
+                    "fetched_at": st["fetched_at"],
+                    "age_seconds": st["age_seconds"],
+                    "error": st["error"],
+                }
+            )
+            if not ambiguous_unindexed:
+                collected_states.append(st)
+        else:
+            net_entries.append(
+                {
+                    "id": net.id,
+                    "name": net.name,
+                    "collected": False,
+                    "status": net.default_status,
+                    "fetched_at": None,
+                    "age_seconds": None,
+                    "error": None,
+                }
+            )
+
+    outages: list[dict[str, Any]] = []
+    fetched_at: str | None = None
+    age_seconds: int | None = None
+    error: str | None = None
+
+    if res.state == "unknown" or not net_entries:
+        overall_status = "unknown"
+    elif not collected_states:
+        overall_status = "not_covered"
+    else:
+        for st in collected_states:
+            outages.extend(st["outages"])
+        outages = _sort_outages(outages, postcode=postcode)
+        worst = max(
+            collected_states,
+            key=lambda s: _STATE_PRIORITY.get(s["state"], 0),
+        )
+        overall_status = worst["state"]
+        fetched_at = worst["fetched_at"]
+        age_seconds = worst["age_seconds"]
+        error = worst["error"]
+
+    return {
+        "postcode": postcode,
+        "state": res.state,
+        "status": overall_status,
+        "suburbs": res.suburbs,
+        "networks": net_entries,
+        "outages": outages,
+        "fetched_at": fetched_at,
+        "age_seconds": age_seconds,
+        "error": error,
+        "warnings": res.warnings,
+        "sample_data": ctx.is_sample_data(),
+    }
+
+
+def build_outages_payload(ctx: ServerContext, network_id: str) -> dict[str, Any]:
+    """Build JSON response for GET /api/outages?network=ID."""
+    net = get_network(network_id)
+    if net is None:
+        raise KeyError(network_id)
+    now = ensure_aware(ctx.now_fn())
+    if not net.collected:
+        return {
+            "network": net.id,
+            "network_name": net.name,
+            "state": net.default_status,
+            "fetched_at": None,
+            "age_seconds": None,
+            "error": None,
+            "outages": [],
+            "sample_data": ctx.is_sample_data(),
+        }
+    st = ctx.store.get_network_state(net.id, now)
+    return {
+        "network": net.id,
+        "network_name": net.name,
+        "state": st["state"],
+        "fetched_at": st["fetched_at"],
+        "age_seconds": st["age_seconds"],
+        "error": st["error"],
+        "outages": _sort_outages(st["outages"]),
+        "sample_data": ctx.is_sample_data(),
+    }
+
+
+class OutwatchHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer carrying an Outwatch ServerContext."""
+
+    allow_reuse_address = True
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        context: ServerContext,
+    ) -> None:
+        self.context = context
+        super().__init__(server_address, OutwatchRequestHandler)
+
+
+class OutwatchRequestHandler(BaseHTTPRequestHandler):
+    """HTTP handler for /api/* JSON endpoints and static assets."""
+
+    server: OutwatchHTTPServer
+
+    def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        """Silence noisy default stderr logging during tests and normal runs."""
+        return
+
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        params = parse_qs(parsed.query)
+        try:
+            if path == "/api/health":
+                self._send_json(HTTPStatus.OK, build_health_payload(self.server.context))
+                return
+            if path == "/api/coverage":
+                self._send_json(
+                    HTTPStatus.OK, build_coverage_payload(self.server.context)
+                )
+                return
+            if path == "/api/lookup":
+                self._handle_lookup(params)
+                return
+            if path == "/api/outages":
+                self._handle_outages(params)
+                return
+            if path == "/api/snapshots":
+                self._handle_snapshots(params)
+                return
+            if path.startswith("/api/"):
+                self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint"})
+                return
+            self._serve_static(path)
+        except Exception as exc:  # pragma: no cover - defensive 500 handler
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"error": f"Internal server error: {exc}"},
+            )
+
+    def _handle_lookup(self, params: dict[str, list[str]]) -> None:
+        raw_pc = (params.get("postcode") or [""])[0].strip()
+        if not is_valid_postcode(raw_pc):
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Postcode must be exactly four digits (e.g. 3082)."},
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK, build_lookup_payload(self.server.context, raw_pc)
+        )
+
+    def _handle_outages(self, params: dict[str, list[str]]) -> None:
+        net_id = (params.get("network") or [""])[0].strip().lower()
+        if not net_id or get_network(net_id) is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": f"Unknown network: {net_id or '(empty)'}"},
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK, build_outages_payload(self.server.context, net_id)
+        )
+
+    def _handle_snapshots(self, params: dict[str, list[str]]) -> None:
+        net_id = (params.get("network") or [""])[0].strip().lower()
+        if not net_id or get_network(net_id) is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": f"Unknown network: {net_id or '(empty)'}"},
+            )
+            return
+        raw_limit = (params.get("limit") or ["10"])[0].strip()
+        try:
+            limit = int(raw_limit)
+        except ValueError:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "limit must be an integer"}
+            )
+            return
+        if limit < 1 or limit > 100:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "limit must be between 1 and 100"}
+            )
+            return
+        snaps = self.server.context.store.list_snapshots(net_id, limit=limit)
+        self._send_json(HTTPStatus.OK, {"network": net_id, "snapshots": snaps})
+
+    def _serve_static(self, url_path: str) -> None:
+        rel = "index.html" if url_path in {"", "/"} else url_path.lstrip("/")
+        static_root = self.server.context.static_dir.resolve()
+        candidate = (static_root / rel).resolve()
+        if not candidate.is_relative_to(static_root) or not candidate.is_file():
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
+        content_type, _ = mimetypes.guess_type(str(candidate))
+        if candidate.suffix == ".js":
+            content_type = "application/javascript; charset=utf-8"
+        elif candidate.suffix == ".css":
+            content_type = "text/css; charset=utf-8"
+        elif candidate.suffix == ".html":
+            content_type = "text/html; charset=utf-8"
+        elif content_type is None:
+            content_type = "application/octet-stream"
+
+        body = candidate.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+        body = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def create_server(
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    context: ServerContext | None = None,
+) -> OutwatchHTTPServer:
+    """Create a configured OutwatchHTTPServer bound to host:port."""
+    ctx = context or ServerContext(store=OutageStore())
+    return OutwatchHTTPServer((host, port), ctx)

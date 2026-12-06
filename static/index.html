@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>outwatch — Australian Power Outage Feed</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div class="page">
+    <header class="site-header">
+      <div class="brand-block">
+        <div class="brand-row">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+            </svg>
+          </span>
+          <h1 class="wordmark">outwatch</h1>
+          <span id="sample-badge" class="badge badge-warn" hidden>Sample data</span>
+        </div>
+        <p class="pitch">Normalised Australian power outage feed with honest freshness and failure states.</p>
+      </div>
+      <div class="header-meta">
+        <span id="coverage-pill" class="badge badge-muted">Loading coverage…</span>
+      </div>
+    </header>
+
+    <main class="bento-grid">
+      <section class="card card-hero" aria-labelledby="hero-heading">
+        <div class="hero-top">
+          <h2 id="hero-heading" class="card-title">Check your postcode</h2>
+          <p class="hero-hint">Enter a four-digit Australian postcode to see active outages and feed age on your network.</p>
+        </div>
+
+        <form id="lookup-form" class="lookup-form" novalidate>
+          <label for="postcode-input" class="sr-only">Four-digit Australian postcode</label>
+          <input
+            id="postcode-input"
+            name="postcode"
+            type="text"
+            inputmode="numeric"
+            autocomplete="postal-code"
+            maxlength="4"
+            placeholder="e.g. 3082"
+            aria-describedby="form-error"
+          >
+          <button type="submit" id="check-btn" class="btn-primary">Check my area</button>
+        </form>
+
+        <div class="quick-picks" aria-label="Example postcodes">
+          <span class="quick-label">Try:</span>
+          <button type="button" class="chip" data-postcode="3082">3082 VIC</button>
+          <button type="button" class="chip" data-postcode="6000">6000 WA</button>
+          <button type="button" class="chip" data-postcode="3000">3000 VIC</button>
+          <button type="button" class="chip" data-postcode="2000">2000 NSW</button>
+        </div>
+
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+
+        <div id="hero-status" class="status-panel status-idle" aria-live="polite">
+          <div class="status-header">
+            <span class="badge badge-muted" id="status-badge">Ready</span>
+            <span class="status-meta" id="status-age"></span>
+          </div>
+          <p class="status-headline" id="status-headline">Enter a postcode above to check current outages.</p>
+          <p class="status-detail" id="status-detail">Reads local snapshots only. No upstream request runs in your browser.</p>
+          <ul id="status-warnings" class="warning-list" hidden></ul>
+        </div>
+      </section>
+
+      <section class="card card-active" aria-labelledby="active-heading">
+        <div class="card-head">
+          <h2 id="active-heading" class="card-title">Active outages</h2>
+          <span id="active-count" class="count-tag">0</span>
+        </div>
+        <div id="active-list" class="outage-list">
+          <p class="empty-note">Look up a covered postcode to inspect active unplanned outages.</p>
+        </div>
+      </section>
+
+      <section class="card card-duration" aria-labelledby="duration-heading">
+        <div class="card-head">
+          <h2 id="duration-heading" class="card-title">How long the power has been out</h2>
+          <span class="meta-subtle">Hours elapsed</span>
+        </div>
+        <div id="duration-bars" class="bar-list">
+          <p class="empty-note">Active outage durations will appear here after lookup.</p>
+        </div>
+      </section>
+
+      <section class="card card-planned" aria-labelledby="planned-heading">
+        <div class="card-head">
+          <h2 id="planned-heading" class="card-title">Planned interruptions (next 14 days)</h2>
+          <span id="planned-count" class="count-tag">0</span>
+        </div>
+        <div id="planned-list" class="table-wrap">
+          <p class="empty-note">Scheduled interruptions for your network will appear here.</p>
+        </div>
+      </section>
+
+      <section class="card card-freshness" aria-labelledby="freshness-heading">
+        <div class="card-head">
+          <h2 id="freshness-heading" class="card-title">Data freshness</h2>
+          <span class="meta-subtle">Per collected network</span>
+        </div>
+        <div id="freshness-list" class="freshness-list">
+          <p class="empty-note">Loading freshness status…</p>
+        </div>
+      </section>
+
+      <section class="card card-coverage" aria-labelledby="coverage-heading">
+        <div class="card-head">
+          <h2 id="coverage-heading" class="card-title">Coverage</h2>
+          <span id="coverage-summary" class="meta-subtle"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Network</th>
+                <th>State</th>
+                <th>Status</th>
+                <th>Records</th>
+              </tr>
+            </thead>
+            <tbody id="coverage-body">
+              <tr><td colspan="4" class="empty-note">Loading network coverage…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card card-limits" aria-labelledby="limits-heading">
+        <div class="card-head">
+          <h2 id="limits-heading" class="card-title">What this cannot tell you</h2>
+        </div>
+        <ul class="limits-list">
+          <li><strong>Street-level precision:</strong> feeds report suburb or network incidents, not individual premises or meter status.</li>
+          <li><strong>WA postcodes:</strong> Western Power does not publish postcodes per outage, so WA lookups list all active Western Power incidents.</li>
+          <li><strong>Partial national coverage:</strong> only AusNet Services (VIC) and Western Power (WA) are collected in this first slice.</li>
+          <li><strong>Snapshot lag:</strong> data reflects the latest local collect run; check the age badge before acting.</li>
+          <li><strong>No restoration guarantee:</strong> estimated restoration times come directly from distributors and can shift during storms.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="footer-links">
+        <span>Data: public network outage feeds</span>
+        <a href="https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage" target="_blank" rel="noreferrer">AusNet Services</a>
+        <a href="https://www.westernpower.com.au/api/corp/outage/all-outages" target="_blank" rel="noreferrer">Western Power</a>
+      </div>
+      <div class="footer-build" id="footer-build">outwatch v0.1.0</div>
+    </footer>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

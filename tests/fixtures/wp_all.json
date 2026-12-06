@@ -1,0 +1,236 @@
+[
+  {
+    "outageId": "INCD-2209791-U",
+    "outageType": "U",
+    "startTime": "20261206T161329+08:00",
+    "restorationTime": "20261207T100000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261206T081546+00:00",
+    "affectedCustomers": 13,
+    "areas": [
+      "YALLABATHARRA",
+      "WEST BINNU",
+      "BINNU"
+    ],
+    "latitudeCentroid": -28.01704,
+    "longitudeCentroid": 114.54418
+  },
+  {
+    "outageId": "INCD-2209901-U",
+    "outageType": "U",
+    "startTime": "20261206T173906+08:00",
+    "restorationTime": "20261207T110000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261206T100831+00:00",
+    "affectedCustomers": 7,
+    "areas": [
+      "BOWES"
+    ],
+    "latitudeCentroid": -28.45694,
+    "longitudeCentroid": 114.57635
+  },
+  {
+    "outageId": "INCD-2209911-U",
+    "outageType": "U",
+    "startTime": "20261206T180519+08:00",
+    "restorationTime": "20261207T100000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261206T100831+00:00",
+    "affectedCustomers": 12,
+    "areas": [
+      "LOWER CHITTERING"
+    ],
+    "latitudeCentroid": -31.53124,
+    "longitudeCentroid": 116.06782
+  },
+  {
+    "outageId": "INCD-2210021-U",
+    "outageType": "U",
+    "startTime": "20261207T001156+08:00",
+    "restorationTime": "20261207T073000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261206T185932+00:00",
+    "affectedCustomers": 19,
+    "areas": [
+      "SOUTH GREENOUGH",
+      "WALKAWAY"
+    ],
+    "latitudeCentroid": -28.98726,
+    "longitudeCentroid": 114.78506
+  },
+  {
+    "outageId": "INCD-2210041-U",
+    "outageType": "U",
+    "startTime": "20261207T001117+08:00",
+    "restorationTime": "20261207T073000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261206T161355+00:00",
+    "affectedCustomers": 252,
+    "areas": [
+      "BASSENDEAN",
+      "BAYSWATER",
+      "MORLEY",
+      "EDEN HILL"
+    ],
+    "latitudeCentroid": -31.89467,
+    "longitudeCentroid": 115.92943
+  },
+  {
+    "outageId": "INCD-202884-X",
+    "outageType": "F",
+    "startTime": "20261214T070000+08:00",
+    "restorationTime": "20261214T160000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261204T160013+00:00",
+    "affectedCustomers": 326,
+    "areas": [
+      "DALKEITH",
+      "NEDLANDS"
+    ],
+    "latitudeCentroid": -31.99247,
+    "longitudeCentroid": 115.79399
+  },
+  {
+    "outageId": "INCD-2030331-U",
+    "outageType": "F",
+    "startTime": "20261209T080000+08:00",
+    "restorationTime": "20261209T160000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261129T160016+00:00",
+    "affectedCustomers": 14,
+    "areas": [
+      "HILL RIVER",
+      "JURIEN BAY",
+      "WARRADARGE"
+    ],
+    "latitudeCentroid": -30.19808,
+    "longitudeCentroid": 115.1573
+  },
+  {
+    "outageId": "INCD-203274-X",
+    "outageType": "F",
+    "startTime": "20261207T083000+08:00",
+    "restorationTime": "20261207T153000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261127T160013+00:00",
+    "affectedCustomers": 8,
+    "areas": [
+      "WUNDOWIE",
+      "WOOROLOO"
+    ],
+    "latitudeCentroid": -31.80523,
+    "longitudeCentroid": 116.33897
+  },
+  {
+    "outageId": "INCD-203404-X",
+    "outageType": "F",
+    "startTime": "20261208T080000+08:00",
+    "restorationTime": "20261208T160000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261128T160103+00:00",
+    "affectedCustomers": 4,
+    "areas": [
+      "MUNDIJONG"
+    ],
+    "latitudeCentroid": -32.28156,
+    "longitudeCentroid": 115.97355
+  },
+  {
+    "outageId": "INCD-203614-X",
+    "outageType": "F",
+    "startTime": "20261213T203000+08:00",
+    "restorationTime": "20261214T070000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261203T160030+00:00",
+    "affectedCustomers": 80,
+    "areas": [
+      "THORNLIE"
+    ],
+    "latitudeCentroid": -32.04513,
+    "longitudeCentroid": 115.9623
+  },
+  {
+    "outageId": "INCD-203654-X",
+    "outageType": "F",
+    "startTime": "20261216T073000+08:00",
+    "restorationTime": "20261216T170000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261206T160011+00:00",
+    "affectedCustomers": 13,
+    "areas": [
+      "PARKERVILLE"
+    ],
+    "latitudeCentroid": -31.89434,
+    "longitudeCentroid": 116.13789
+  },
+  {
+    "outageId": "INCD-203684-X",
+    "outageType": "F",
+    "startTime": "20261207T070000+08:00",
+    "restorationTime": "20261207T130000+08:00",
+    "onMap": true,
+    "outageUpdatedTime": "20261127T160013+00:00",
+    "affectedCustomers": 3,
+    "areas": [
+      "WELSHPOOL"
+    ],
+    "latitudeCentroid": -31.98992,
+    "longitudeCentroid": 115.97096
+  },
+  {
+    "outageId": "INCD-2201781-U",
+    "outageType": "F",
+    "startTime": "20261207T073000+08:00",
+    "restorationTime": "20261207T150000+08:00",
+    "onMap": false,
+    "outageUpdatedTime": "20261129T044511+00:00",
+    "affectedCustomers": 1,
+    "areas": [
+      "BRUNSWICK"
+    ],
+    "latitudeCentroid": -33.25253,
+    "longitudeCentroid": 115.83925
+  },
+  {
+    "outageId": "INCD-2203181-U",
+    "outageType": "F",
+    "startTime": "20261208T073000+08:00",
+    "restorationTime": "20261208T123000+08:00",
+    "onMap": false,
+    "outageUpdatedTime": "20261130T032200+00:00",
+    "affectedCustomers": 1,
+    "areas": [
+      "GREEN RANGE"
+    ],
+    "latitudeCentroid": -34.71311,
+    "longitudeCentroid": 118.32062
+  },
+  {
+    "outageId": "INCD-2203581-U",
+    "outageType": "F",
+    "startTime": "20261208T070000+08:00",
+    "restorationTime": "20261208T170000+08:00",
+    "onMap": false,
+    "outageUpdatedTime": "20261130T071023+00:00",
+    "affectedCustomers": 1,
+    "areas": [
+      "WALKAWAY"
+    ],
+    "latitudeCentroid": -28.94038,
+    "longitudeCentroid": 114.83952
+  },
+  {
+    "outageId": "INCD-512602-V",
+    "outageType": "P",
+    "startTime": "20261118T081656+08:00",
+    "restorationTime": "20261218T150000+08:00",
+    "onMap": false,
+    "outageUpdatedTime": "20261114T064512+00:00",
+    "affectedCustomers": 1,
+    "areas": [
+      "MALAGA"
+    ],
+    "latitudeCentroid": -31.86001,
+    "longitudeCentroid": 115.89654
+  }
+]

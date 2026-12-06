@@ -1,0 +1,351 @@
+"""SQLite snapshot store and static data/latest.json reader/writer."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Iterator
+
+from outwatch.networks import collected_networks
+from outwatch.normalize import Outage, compute_freshness, ensure_aware, to_iso
+
+MAX_SNAPSHOTS_PER_NETWORK = 30
+DEFAULT_DB_PATH = Path("data/outwatch.db")
+DEFAULT_LATEST_PATH = Path("data/latest.json")
+
+
+class OutageStore:
+    """SQLite-backed snapshot store with stale-while-error reads and latest.json sync."""
+
+    def __init__(
+        self,
+        db_path: str | Path = DEFAULT_DB_PATH,
+        latest_path: str | Path = DEFAULT_LATEST_PATH,
+    ) -> None:
+        self.db_path = Path(db_path)
+        self.latest_path = Path(latest_path)
+        self._initialised = False
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys = ON")
+            if not self._initialised:
+                self._ensure_schema(conn)
+                self._initialised = True
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _ensure_schema(conn: sqlite3.Connection) -> None:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                network_id TEXT NOT NULL,
+                fetched_at TEXT NOT NULL,
+                ok INTEGER NOT NULL,
+                error TEXT,
+                raw_sha256 TEXT,
+                record_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_snapshots_net_id
+                ON snapshots(network_id, id DESC);
+
+            CREATE TABLE IF NOT EXISTS outages (
+                snapshot_id INTEGER NOT NULL,
+                payload TEXT NOT NULL,
+                FOREIGN KEY (snapshot_id) REFERENCES snapshots(id) ON DELETE CASCADE
+            );
+            CREATE INDEX IF NOT EXISTS idx_outages_snapshot
+                ON outages(snapshot_id);
+
+            CREATE TABLE IF NOT EXISTS postcodes (
+                postcode TEXT NOT NULL,
+                suburb TEXT NOT NULL,
+                network_name TEXT NOT NULL,
+                state TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_postcodes_code
+                ON postcodes(postcode);
+            """
+        )
+
+    def init_db(self) -> None:
+        """Create database file and tables if they do not exist."""
+        with self._connect():
+            pass
+
+    def record_snapshot(
+        self,
+        network_id: str,
+        fetched_at: str,
+        ok: bool,
+        outages: list[Outage],
+        error: str | None = None,
+        raw_sha256: str | None = None,
+    ) -> int:
+        """Insert a snapshot and its outages, keeping only the last 30 per network."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO snapshots
+                    (network_id, fetched_at, ok, error, raw_sha256, record_count)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    network_id,
+                    fetched_at,
+                    1 if ok else 0,
+                    error,
+                    raw_sha256,
+                    len(outages) if ok else 0,
+                ),
+            )
+            snapshot_id = int(cur.lastrowid)
+            if ok and outages:
+                conn.executemany(
+                    "INSERT INTO outages (snapshot_id, payload) VALUES (?, ?)",
+                    [
+                        (snapshot_id, json.dumps(item.to_dict(), separators=(",", ":")))
+                        for item in outages
+                    ],
+                )
+            self._prune_old_snapshots(conn, network_id)
+            return snapshot_id
+
+    @staticmethod
+    def _prune_old_snapshots(conn: sqlite3.Connection, network_id: str) -> None:
+        old_rows = conn.execute(
+            """
+            SELECT id FROM snapshots
+            WHERE network_id = ?
+            ORDER BY id DESC
+            LIMIT -1 OFFSET ?
+            """,
+            (network_id, MAX_SNAPSHOTS_PER_NETWORK),
+        ).fetchall()
+        if not old_rows:
+            return
+        ids = [(row["id"],) for row in old_rows]
+        conn.executemany("DELETE FROM outages WHERE snapshot_id = ?", ids)
+        conn.executemany("DELETE FROM snapshots WHERE id = ?", ids)
+
+    def replace_postcodes(
+        self, state: str, rows: list[tuple[str, str, str, str]]
+    ) -> int:
+        """Replace all stored postcode mappings for a given state."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM postcodes WHERE state = ?", (state,))
+            conn.executemany(
+                """
+                INSERT INTO postcodes (postcode, suburb, network_name, state)
+                VALUES (?, ?, ?, ?)
+                """,
+                rows,
+            )
+            return len(rows)
+
+    def lookup_postcode(self, postcode: str) -> list[tuple[str, str, str]]:
+        """Return (suburb, network_name, state) rows from SQLite for a postcode."""
+        if not self.db_path.exists():
+            return []
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT suburb, network_name, state
+                FROM postcodes
+                WHERE postcode = ?
+                """,
+                (postcode,),
+            ).fetchall()
+            return [(r["suburb"], r["network_name"], r["state"]) for r in rows]
+
+    def list_snapshots(
+        self, network_id: str, limit: int = 10
+    ) -> list[dict[str, Any]]:
+        """Return recent snapshot metadata rows for a network."""
+        if not self.db_path.exists():
+            return []
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, network_id, fetched_at, ok, error, raw_sha256, record_count
+                FROM snapshots
+                WHERE network_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (network_id, limit),
+            ).fetchall()
+            return [
+                {
+                    "id": r["id"],
+                    "network_id": r["network_id"],
+                    "fetched_at": r["fetched_at"],
+                    "ok": bool(r["ok"]),
+                    "error": r["error"],
+                    "raw_sha256": r["raw_sha256"],
+                    "record_count": r["record_count"],
+                }
+                for r in rows
+            ]
+
+    def get_network_state(
+        self, network_id: str, now: datetime | None = None
+    ) -> dict[str, Any]:
+        """Load current network state with stale-while-error fallback."""
+        ref_now = ensure_aware(now)
+        if self.db_path.exists():
+            state = self._get_network_state_sqlite(network_id, ref_now)
+            if state is not None:
+                return state
+        latest = self.read_latest_json()
+        if latest and network_id in latest.get("networks", {}):
+            return self._state_from_latest_entry(
+                latest["networks"][network_id], ref_now
+            )
+        return {
+            "fetched_at": None,
+            "last_attempt_at": None,
+            "age_seconds": None,
+            "state": "unavailable",
+            "ok": False,
+            "error": "No data collected yet",
+            "record_count": 0,
+            "outages": [],
+        }
+
+    def _get_network_state_sqlite(
+        self, network_id: str, ref_now: datetime
+    ) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            latest = conn.execute(
+                """
+                SELECT id, fetched_at, ok, error, record_count
+                FROM snapshots
+                WHERE network_id = ?
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (network_id,),
+            ).fetchone()
+            if latest is None:
+                return None
+
+            if latest["ok"]:
+                outages = self._load_outages(conn, latest["id"])
+                fresh = compute_freshness(latest["fetched_at"], True, ref_now, None)
+                return {
+                    **fresh,
+                    "ok": True,
+                    "last_attempt_at": latest["fetched_at"],
+                    "record_count": len(outages),
+                    "outages": outages,
+                }
+
+            last_good = conn.execute(
+                """
+                SELECT id, fetched_at, record_count
+                FROM snapshots
+                WHERE network_id = ? AND ok = 1
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (network_id,),
+            ).fetchone()
+            outages = self._load_outages(conn, last_good["id"]) if last_good else []
+            good_fetched_at = last_good["fetched_at"] if last_good else None
+            fresh = compute_freshness(
+                good_fetched_at,
+                False,
+                ref_now,
+                latest["error"] or "Last fetch failed",
+            )
+            return {
+                **fresh,
+                "ok": False,
+                "last_attempt_at": latest["fetched_at"],
+                "record_count": len(outages),
+                "outages": outages,
+            }
+
+    @staticmethod
+    def _load_outages(
+        conn: sqlite3.Connection, snapshot_id: int
+    ) -> list[dict[str, Any]]:
+        rows = conn.execute(
+            "SELECT payload FROM outages WHERE snapshot_id = ? ORDER BY rowid ASC",
+            (snapshot_id,),
+        ).fetchall()
+        return [json.loads(r["payload"]) for r in rows]
+
+    @staticmethod
+    def _state_from_latest_entry(
+        entry: dict[str, Any], ref_now: datetime
+    ) -> dict[str, Any]:
+        ok = bool(entry.get("ok", False))
+        fetched_at = entry.get("fetched_at")
+        error = entry.get("error")
+        outages = list(entry.get("outages") or [])
+        fresh = compute_freshness(fetched_at, ok, ref_now, error)
+        return {
+            **fresh,
+            "ok": ok,
+            "last_attempt_at": entry.get("last_attempt_at") or fetched_at,
+            "record_count": len(outages),
+            "outages": outages,
+        }
+
+    def write_latest_json(
+        self,
+        now: datetime | None = None,
+        sample_data: bool = False,
+        path: str | Path | None = None,
+    ) -> Path:
+        """Write static latest.json snapshot for every collected network."""
+        ref_now = ensure_aware(now)
+        target = Path(path) if path is not None else self.latest_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        networks_payload: dict[str, Any] = {}
+        for net in collected_networks():
+            state = self.get_network_state(net.id, ref_now)
+            networks_payload[net.id] = {
+                "network_id": net.id,
+                "network_name": net.name,
+                "ok": state["ok"],
+                "state": state["state"],
+                "fetched_at": state["fetched_at"],
+                "last_attempt_at": state["last_attempt_at"],
+                "error": state["error"],
+                "record_count": state["record_count"],
+                "source_url": net.source_url,
+                "outages": state["outages"],
+            }
+        doc = {
+            "generated_at": to_iso(ref_now),
+            "sample_data": sample_data,
+            "networks": networks_payload,
+        }
+        target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        return target
+
+    def read_latest_json(
+        self, path: str | Path | None = None
+    ) -> dict[str, Any] | None:
+        """Read latest.json if present and valid, else return None."""
+        target = Path(path) if path is not None else self.latest_path
+        if not target.exists():
+            return None
+        try:
+            return json.loads(target.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None

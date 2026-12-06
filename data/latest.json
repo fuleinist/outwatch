@@ -1,0 +1,613 @@
+{
+  "generated_at": "2026-12-06T19:19:54+00:00",
+  "sample_data": true,
+  "networks": {
+    "ausnet": {
+      "network_id": "ausnet",
+      "network_name": "AusNet Services",
+      "ok": true,
+      "state": "live",
+      "fetched_at": "2026-12-06T19:19:54+00:00",
+      "last_attempt_at": "2026-12-06T19:19:54+00:00",
+      "error": null,
+      "record_count": 13,
+      "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+      "outages": [
+        {
+          "id": "ausnet:INCD-227141-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Crews responding",
+          "status_raw": "RESPONDING",
+          "cause": "",
+          "suburbs": [
+            "THORPDALE SOUTH",
+            "THORPDALE",
+            "MIRBOO NORTH"
+          ],
+          "postcodes": [
+            "3824",
+            "3835",
+            "3871"
+          ],
+          "customers_affected": 285,
+          "started_at": "2026-12-07T03:02:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": null,
+          "updated_at": "2026-12-07T03:16:00+11:00",
+          "latitude": -38.31342244985365,
+          "longitude": 146.1636312208432,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227122-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Awaiting repair",
+          "status_raw": "AWAITING CONSTRUCTION",
+          "cause": "",
+          "suburbs": [
+            "NORTH WARRANDYTE"
+          ],
+          "postcodes": [
+            "3113"
+          ],
+          "customers_affected": 545,
+          "started_at": "2026-12-07T01:19:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T07:30:00+11:00",
+          "updated_at": "2026-12-07T04:47:00+11:00",
+          "latitude": -37.724097307030554,
+          "longitude": 145.2059193301377,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227132-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Repair crew responding",
+          "status_raw": "CONSTRUCTION RESPONDING",
+          "cause": "",
+          "suburbs": [
+            "YARRAMBAT",
+            "PLENTY"
+          ],
+          "postcodes": [
+            "3091",
+            "3090"
+          ],
+          "customers_affected": 2882,
+          "started_at": "2026-12-07T02:23:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T09:00:00+11:00",
+          "updated_at": "2026-12-07T05:17:00+11:00",
+          "latitude": -37.64743336202132,
+          "longitude": 145.12949964891766,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227155-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Outage reported",
+          "status_raw": "OUTAGE REPORTED",
+          "cause": "",
+          "suburbs": [
+            "TOORA"
+          ],
+          "postcodes": [
+            "3962"
+          ],
+          "customers_affected": 1,
+          "started_at": "2026-12-07T03:38:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": null,
+          "updated_at": "2026-12-07T03:42:00+11:00",
+          "latitude": -38.65969943827186,
+          "longitude": 146.2222193436735,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227158-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Awaiting assessment",
+          "status_raw": "AWAITING ASSESSMENT",
+          "cause": "",
+          "suburbs": [
+            "THORPDALE",
+            "DELBURN",
+            "NARRACAN"
+          ],
+          "postcodes": [
+            "3835",
+            "3871",
+            "3824"
+          ],
+          "customers_affected": 65,
+          "started_at": "2026-12-07T03:43:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": null,
+          "updated_at": "2026-12-07T03:51:00+11:00",
+          "latitude": -38.28955243170023,
+          "longitude": 146.18817319440535,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227125-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Awaiting repair",
+          "status_raw": "AWAITING CONSTRUCTION",
+          "cause": "",
+          "suburbs": [],
+          "postcodes": [],
+          "customers_affected": 814,
+          "started_at": "2026-12-07T01:41:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T10:00:00+11:00",
+          "updated_at": "2026-12-07T05:17:00+11:00",
+          "latitude": -37.86574921317839,
+          "longitude": 145.25360190541878,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227161-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Crews responding",
+          "status_raw": "RESPONDING",
+          "cause": "",
+          "suburbs": [
+            "KALIMNA",
+            "LAKES ENTRANCE",
+            "KALIMNA WEST",
+            "SWAN REACH",
+            "NUNGURNER",
+            "LAKE BUNGA",
+            "NYERIMILANG"
+          ],
+          "postcodes": [
+            "3909",
+            "3903"
+          ],
+          "customers_affected": 4489,
+          "started_at": "2026-12-07T04:04:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": null,
+          "updated_at": "2026-12-07T04:36:00+11:00",
+          "latitude": -37.824030769352184,
+          "longitude": 147.87633219208698,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-227116-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "unplanned",
+          "status": "Awaiting repair",
+          "status_raw": "AWAITING CONSTRUCTION",
+          "cause": "",
+          "suburbs": [
+            "SURF BEACH"
+          ],
+          "postcodes": [
+            "3922"
+          ],
+          "customers_affected": 8,
+          "started_at": "2026-12-06T23:29:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T07:30:00+11:00",
+          "updated_at": "2026-12-07T02:06:00+11:00",
+          "latitude": -38.50723495143971,
+          "longitude": 145.2885014542068,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-223538-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "SCHEDULED",
+          "cause": "",
+          "suburbs": [
+            "NAGAMBIE",
+            "AVENEL",
+            "LOCKSLEY"
+          ],
+          "postcodes": [
+            "3608",
+            "3664",
+            "3665"
+          ],
+          "customers_affected": 11,
+          "started_at": "2026-12-07T09:00:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T16:00:00+11:00",
+          "updated_at": "2026-11-07T09:02:00+11:00",
+          "latitude": -36.861361889079156,
+          "longitude": 145.2830307141265,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-223239-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "SCHEDULED",
+          "cause": "",
+          "suburbs": [
+            "BALMATTUM"
+          ],
+          "postcodes": [
+            "3666"
+          ],
+          "customers_affected": 1,
+          "started_at": "2026-12-07T09:00:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T11:00:00+11:00",
+          "updated_at": "2026-11-07T09:02:00+11:00",
+          "latitude": -36.76035645362193,
+          "longitude": 145.68952736334344,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-223556-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "SCHEDULED",
+          "cause": "",
+          "suburbs": [
+            "DROUIN WEST"
+          ],
+          "postcodes": [
+            "3818"
+          ],
+          "customers_affected": 74,
+          "started_at": "2026-12-08T08:45:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-08T13:00:00+11:00",
+          "updated_at": "2026-11-08T08:47:00+11:00",
+          "latitude": -38.0904623310559,
+          "longitude": 145.83939330219312,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-222612-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "SCHEDULED",
+          "cause": "",
+          "suburbs": [
+            "TRAFALGAR",
+            "TRAFALGAR EAST",
+            "MOE"
+          ],
+          "postcodes": [
+            "3824",
+            "3825"
+          ],
+          "customers_affected": 76,
+          "started_at": "2026-12-08T09:00:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-08T13:00:00+11:00",
+          "updated_at": "2026-11-08T09:02:00+11:00",
+          "latitude": -38.19621066495344,
+          "longitude": 146.20031841704665,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        },
+        {
+          "id": "ausnet:INCD-222567-U",
+          "network_id": "ausnet",
+          "network_name": "AusNet Services",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "SCHEDULED",
+          "cause": "",
+          "suburbs": [
+            "STRATFORD"
+          ],
+          "postcodes": [
+            "3862"
+          ],
+          "customers_affected": 2,
+          "started_at": "2026-12-08T09:30:00+11:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-08T16:00:00+11:00",
+          "updated_at": "2026-11-08T09:32:00+11:00",
+          "latitude": -37.96928697089685,
+          "longitude": 147.07320239547275,
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+        }
+      ]
+    },
+    "westernpower": {
+      "network_id": "westernpower",
+      "network_name": "Western Power",
+      "ok": true,
+      "state": "live",
+      "fetched_at": "2026-12-06T19:19:54+00:00",
+      "last_attempt_at": "2026-12-06T19:19:54+00:00",
+      "error": null,
+      "record_count": 12,
+      "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+      "outages": [
+        {
+          "id": "westernpower:INCD-2209791-U",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "unplanned",
+          "status": "Outage active",
+          "status_raw": "U",
+          "cause": "",
+          "suburbs": [
+            "YALLABATHARRA",
+            "WEST BINNU",
+            "BINNU"
+          ],
+          "postcodes": [],
+          "customers_affected": 13,
+          "started_at": "2026-12-06T16:13:29+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T10:00:00+08:00",
+          "updated_at": "2026-12-06T08:15:46+00:00",
+          "latitude": -28.01704,
+          "longitude": 114.54418,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-2209901-U",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "unplanned",
+          "status": "Outage active",
+          "status_raw": "U",
+          "cause": "",
+          "suburbs": [
+            "BOWES"
+          ],
+          "postcodes": [],
+          "customers_affected": 7,
+          "started_at": "2026-12-06T17:39:06+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T11:00:00+08:00",
+          "updated_at": "2026-12-06T10:08:31+00:00",
+          "latitude": -28.45694,
+          "longitude": 114.57635,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-2209911-U",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "unplanned",
+          "status": "Outage active",
+          "status_raw": "U",
+          "cause": "",
+          "suburbs": [
+            "LOWER CHITTERING"
+          ],
+          "postcodes": [],
+          "customers_affected": 12,
+          "started_at": "2026-12-06T18:05:19+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T10:00:00+08:00",
+          "updated_at": "2026-12-06T10:08:31+00:00",
+          "latitude": -31.53124,
+          "longitude": 116.06782,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-2210021-U",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "unplanned",
+          "status": "Outage active",
+          "status_raw": "U",
+          "cause": "",
+          "suburbs": [
+            "SOUTH GREENOUGH",
+            "WALKAWAY"
+          ],
+          "postcodes": [],
+          "customers_affected": 19,
+          "started_at": "2026-12-07T00:11:56+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T07:30:00+08:00",
+          "updated_at": "2026-12-06T18:59:32+00:00",
+          "latitude": -28.98726,
+          "longitude": 114.78506,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-2210041-U",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "unplanned",
+          "status": "Outage active",
+          "status_raw": "U",
+          "cause": "",
+          "suburbs": [
+            "BASSENDEAN",
+            "BAYSWATER",
+            "MORLEY",
+            "EDEN HILL"
+          ],
+          "postcodes": [],
+          "customers_affected": 252,
+          "started_at": "2026-12-07T00:11:17+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T07:30:00+08:00",
+          "updated_at": "2026-12-06T16:13:55+00:00",
+          "latitude": -31.89467,
+          "longitude": 115.92943,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-202884-X",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "DALKEITH",
+            "NEDLANDS"
+          ],
+          "postcodes": [],
+          "customers_affected": 326,
+          "started_at": "2026-12-14T07:00:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-14T16:00:00+08:00",
+          "updated_at": "2026-12-04T16:00:13+00:00",
+          "latitude": -31.99247,
+          "longitude": 115.79399,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-2030331-U",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "HILL RIVER",
+            "JURIEN BAY",
+            "WARRADARGE"
+          ],
+          "postcodes": [],
+          "customers_affected": 14,
+          "started_at": "2026-12-09T08:00:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-09T16:00:00+08:00",
+          "updated_at": "2026-11-29T16:00:16+00:00",
+          "latitude": -30.19808,
+          "longitude": 115.1573,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-203274-X",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "WUNDOWIE",
+            "WOOROLOO"
+          ],
+          "postcodes": [],
+          "customers_affected": 8,
+          "started_at": "2026-12-07T08:30:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T15:30:00+08:00",
+          "updated_at": "2026-11-27T16:00:13+00:00",
+          "latitude": -31.80523,
+          "longitude": 116.33897,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-203404-X",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "MUNDIJONG"
+          ],
+          "postcodes": [],
+          "customers_affected": 4,
+          "started_at": "2026-12-08T08:00:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-08T16:00:00+08:00",
+          "updated_at": "2026-11-28T16:01:03+00:00",
+          "latitude": -32.28156,
+          "longitude": 115.97355,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-203614-X",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "THORNLIE"
+          ],
+          "postcodes": [],
+          "customers_affected": 80,
+          "started_at": "2026-12-13T20:30:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-14T07:00:00+08:00",
+          "updated_at": "2026-12-03T16:00:30+00:00",
+          "latitude": -32.04513,
+          "longitude": 115.9623,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-203654-X",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "PARKERVILLE"
+          ],
+          "postcodes": [],
+          "customers_affected": 13,
+          "started_at": "2026-12-16T07:30:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-16T17:00:00+08:00",
+          "updated_at": "2026-12-06T16:00:11+00:00",
+          "latitude": -31.89434,
+          "longitude": 116.13789,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        },
+        {
+          "id": "westernpower:INCD-203684-X",
+          "network_id": "westernpower",
+          "network_name": "Western Power",
+          "kind": "planned",
+          "status": "Scheduled",
+          "status_raw": "F",
+          "cause": "",
+          "suburbs": [
+            "WELSHPOOL"
+          ],
+          "postcodes": [],
+          "customers_affected": 3,
+          "started_at": "2026-12-07T07:00:00+08:00",
+          "restored_at": null,
+          "estimated_restore_at": "2026-12-07T13:00:00+08:00",
+          "updated_at": "2026-11-27T16:00:13+00:00",
+          "latitude": -31.98992,
+          "longitude": 115.97096,
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+        }
+      ]
+    }
+  }
+}
