@@ -10,7 +10,7 @@ One normalised Australian power outage feed with honest freshness and failure st
 ![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)
 ![Status: First Slice](https://img.shields.io/badge/status-first%20slice-f59e0b)
 
-![outwatch dashboard showing active AusNet Services outages for postcode 3082](docs/screenshots/hero.png)
+![outwatch dashboard showing active AusNet Services outages for postcode 3082](docs/screenshots/hero-desktop.png)
 
 ## Why this exists
 
@@ -55,13 +55,19 @@ py -3 -m unittest discover -s tests -v
 
 ## Screenshots
 
-### Active outages view (`#p=3082`, AusNet Services VIC)
+### Active outages view (1440 px, postcode 3082, AusNet Services VIC)
 
-![Active outages view for VIC postcode 3082](docs/screenshots/hero.png)
+![Active outages view for VIC postcode 3082](docs/screenshots/hero-desktop.png)
 
-### Honest uncollected state (`#p=2000`, NSW multi-network warning and Data Freshness)
+### Mobile layout at 390 px
+
+![Mobile layout at 390 px for VIC postcode 3082](docs/screenshots/hero-mobile.png)
+
+### Honest uncollected state (2000 NSW, multi-network warning)
 
 ![Not covered state for NSW postcode 2000 with data freshness card](docs/screenshots/not-covered.png)
+
+Visual gate: PASS, tier B, 0 failures, 0 warnings (Playwright at 1440x900 and 390x844). See [docs/screenshots/manifest.json](docs/screenshots/manifest.json).
 
 ## Data sources
 
