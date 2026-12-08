@@ -1,30 +1,30 @@
 const STORAGE_KEY = "outwatch:postcode";
 
 const STATUS_LABELS = {
-  live: { text: "Live", cls: "badge-live" },
-  delayed: { text: "Delayed", cls: "badge-warn" },
-  stale: { text: "Stale", cls: "badge-warn" },
-  unavailable: { text: "Unavailable", cls: "badge-muted" },
-  blocked: { text: "Blocked", cls: "badge-muted" },
-  not_collected: { text: "Not collected", cls: "badge-muted" },
-  not_covered: { text: "Not covered", cls: "badge-muted" },
-  unknown: { text: "Unknown", cls: "badge-muted" },
+  live: { text: "Live", cls: "state-live" },
+  delayed: { text: "Delayed", cls: "state-warn" },
+  stale: { text: "Stale", cls: "state-warn" },
+  unavailable: { text: "Unavailable", cls: "state-muted" },
+  blocked: { text: "Blocked", cls: "state-muted" },
+  not_collected: { text: "Not collected", cls: "state-muted" },
+  not_covered: { text: "Not covered", cls: "state-muted" },
+  unknown: { text: "Unknown", cls: "state-muted" },
 };
 
 const els = {
   form: document.getElementById("lookup-form"),
   input: document.getElementById("postcode-input"),
   formError: document.getElementById("form-error"),
-  sampleBadge: document.getElementById("sample-badge"),
-  coveragePill: document.getElementById("coverage-pill"),
+  sampleFlag: document.getElementById("sample-flag"),
+  coverageLine: document.getElementById("coverage-line"),
   coverageSummary: document.getElementById("coverage-summary"),
   coverageBody: document.getElementById("coverage-body"),
   freshnessList: document.getElementById("freshness-list"),
-  heroStatus: document.getElementById("hero-status"),
-  statusBadge: document.getElementById("status-badge"),
-  statusAge: document.getElementById("status-age"),
+  verdict: document.getElementById("verdict"),
   statusHeadline: document.getElementById("status-headline"),
   statusDetail: document.getElementById("status-detail"),
+  statusState: document.getElementById("status-state"),
+  statusAge: document.getElementById("status-age"),
   statusWarnings: document.getElementById("status-warnings"),
   activeCount: document.getElementById("active-count"),
   activeList: document.getElementById("active-list"),
@@ -35,6 +35,7 @@ const els = {
 };
 
 let lastServerNow = null;
+let verdictTimer = null;
 
 function esc(value) {
   return String(value ?? "")
@@ -47,7 +48,7 @@ function esc(value) {
 
 function formatAge(seconds) {
   if (seconds === null || seconds === undefined || Number.isNaN(seconds)) {
-    return "age unknown";
+    return "Age unknown";
   }
   if (seconds < 60) return `${seconds}s ago`;
   const mins = Math.floor(seconds / 60);
@@ -83,7 +84,7 @@ function formatDateOnly(iso) {
 }
 
 function formatClockOnly(iso) {
-  if (!iso) return "—";
+  if (!iso) return "Not stated";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleTimeString(undefined, {
@@ -92,14 +93,18 @@ function formatClockOnly(iso) {
   });
 }
 
-function badgeHtml(statusKey) {
-  const info = STATUS_LABELS[statusKey] || { text: statusKey || "Unknown", cls: "badge-muted" };
-  return `<span class="badge ${info.cls}">${esc(info.text)}</span>`;
+function statusInfo(key) {
+  return STATUS_LABELS[key] || { text: key || "Unknown", cls: "state-muted" };
+}
+
+function stateHtml(key, textOverride) {
+  const info = statusInfo(key);
+  return `<span class="state ${info.cls}">${esc(textOverride ?? info.text)}</span>`;
 }
 
 function setSampleFlag(isSample) {
-  if (els.sampleBadge) {
-    els.sampleBadge.hidden = !isSample;
+  if (els.sampleFlag) {
+    els.sampleFlag.hidden = !isSample;
   }
 }
 
@@ -114,6 +119,17 @@ function parseHashPostcode() {
   return match ? match[1] : null;
 }
 
+function pulseVerdict() {
+  els.verdict.classList.remove("is-entering");
+  // Restart the entrance animation on each lookup result.
+  void els.verdict.offsetWidth;
+  els.verdict.classList.add("is-entering");
+  window.clearTimeout(verdictTimer);
+  verdictTimer = window.setTimeout(() => {
+    els.verdict.classList.remove("is-entering");
+  }, 320);
+}
+
 function renderCoverage(data) {
   lastServerNow = data.now || null;
   setSampleFlag(Boolean(data.sample_data));
@@ -121,44 +137,45 @@ function renderCoverage(data) {
   const collected = nets.filter((n) => n.collected);
   const liveCount = collected.filter((n) => n.status === "live").length;
 
-  els.coveragePill.className = `badge ${liveCount > 0 ? "badge-live" : "badge-warn"}`;
-  els.coveragePill.textContent = `${collected.length} / ${nets.length} networks collected`;
+  els.coverageLine.textContent = `${collected.length} of ${nets.length} networks collecting, ${liveCount} live now`;
   els.coverageSummary.textContent = `${liveCount} live now`;
 
   els.coverageBody.innerHTML = nets
     .map((n) => {
-      const recText = n.collected ? String(n.record_count) : "—";
+      const recText = n.collected ? String(n.record_count) : "None";
       return `<tr>
         <td><strong>${esc(n.name)}</strong><span class="net-note">${esc(n.note)}</span></td>
-        <td class="mono-cell">${esc((n.states || []).join(", "))}</td>
-        <td>${badgeHtml(n.status)}</td>
-        <td class="mono-cell">${esc(recText)}</td>
+        <td class="cell-num">${esc((n.states || []).join(", "))}</td>
+        <td>${stateHtml(n.status)}</td>
+        <td class="num">${esc(recText)}</td>
       </tr>`;
     })
     .join("");
 
   if (collected.length === 0) {
-    els.freshnessList.innerHTML = `<p class="empty-note">No networks configured for collection.</p>`;
+    els.freshnessList.innerHTML = `<p class="empty-note">No networks are configured for collection.</p>`;
     return;
   }
 
   els.freshnessList.innerHTML = collected
     .map((n) => {
       const fetchLine = n.fetched_at
-        ? `Updated ${esc(formatTime(n.fetched_at))} (${esc(formatAge(n.age_seconds))}) · ${esc(n.record_count)} records`
+        ? `Updated ${esc(formatTime(n.fetched_at))} · ${esc(formatAge(n.age_seconds))} · ${esc(
+            n.record_count
+          )} records`
         : "No successful snapshot yet";
-      const errLine = n.error
-        ? `<p class="freshness-error">Last error: ${esc(n.error)}</p>`
-        : "";
-      return `<div class="freshness-item">
-        <div class="freshness-top">
-          <span class="freshness-name">${esc(n.name)}</span>
-          ${badgeHtml(n.status)}
+      const errLine = n.error ? `<p class="feed-error">Last error: ${esc(n.error)}</p>` : "";
+      return `<article class="feed">
+        <div class="feed-head">
+          <h3 class="feed-name">${esc(n.name)}</h3>
+          ${stateHtml(n.status)}
         </div>
-        <p class="freshness-meta">${fetchLine}</p>
-        <p class="freshness-meta"><a href="${esc(n.source_url)}" target="_blank" rel="noreferrer">${esc(n.source_url)}</a></p>
+        <p class="feed-meta">${fetchLine}</p>
+        <p class="feed-src"><a href="${esc(n.source_url)}" target="_blank" rel="noreferrer">${esc(
+        n.source_url
+      )}</a></p>
         ${errLine}
-      </div>`;
+      </article>`;
     })
     .join("");
 }
@@ -171,52 +188,55 @@ function renderHeroStatus(data) {
     0
   );
   const netNames = (data.networks || []).map((n) => n.name).join(", ");
-  const statusInfo = STATUS_LABELS[data.status] || STATUS_LABELS.unknown;
+  const info = statusInfo(data.status);
 
-  els.heroStatus.className = "status-panel";
-  els.statusBadge.className = `badge ${statusInfo.cls}`;
-  els.statusBadge.textContent = statusInfo.text;
-  els.statusAge.textContent = data.fetched_at
-    ? `${formatAge(data.age_seconds)} · ${formatTime(data.fetched_at)}`
-    : "";
+  let state = "idle";
+  let headline = "Unknown postcode";
+  let detail = "";
 
   if (data.status === "unknown") {
-    els.heroStatus.classList.add("status-not-covered");
-    els.statusHeadline.textContent = "Unknown postcode";
-    els.statusDetail.textContent = `Postcode ${data.postcode} did not match an Australian distribution area.`;
+    state = "unknown";
+    headline = "We do not know that postcode";
+    detail = `Postcode ${data.postcode} does not match an Australian distribution area. Check the four digits and try again.`;
   } else if (data.status === "not_covered") {
-    els.heroStatus.classList.add("status-not-covered");
-    els.statusHeadline.textContent = "Not covered yet";
-    els.statusDetail.textContent = netNames
+    state = "not-covered";
+    headline = "Not covered yet";
+    detail = netNames
       ? `${data.postcode} (${data.state}) maps to ${netNames}, which outwatch does not collect yet.`
       : `${data.postcode} (${data.state}) is not collected yet.`;
   } else if (data.status === "unavailable") {
-    els.heroStatus.classList.add("status-unavailable");
-    els.statusHeadline.textContent = "Data unavailable";
-    const reason = data.error || "Upstream feed fetch failed";
+    state = "unavailable";
+    headline = "Data unavailable";
+    const reason = data.error || "The upstream feed fetch failed";
     const agePart = data.fetched_at
-      ? `Showing last good snapshot from ${formatTime(data.fetched_at)} (${formatAge(data.age_seconds)}).`
+      ? `Showing the last good snapshot from ${formatTime(data.fetched_at)} (${formatAge(
+          data.age_seconds
+        )}).`
       : "No earlier snapshot is stored for this network.";
-    els.statusDetail.textContent = `${netNames}: ${reason}. ${agePart}`;
+    detail = `${netNames}. ${reason}. ${agePart}`;
   } else if (activeUnplanned.length > 0) {
-    els.heroStatus.classList.add("status-outage");
-    els.statusBadge.className = "badge badge-danger";
-    els.statusBadge.textContent = `${statusInfo.text} · Outages active`;
-    els.statusHeadline.textContent = "Power out near you";
-    const custText =
-      totalCustomers > 0
-        ? `${totalCustomers.toLocaleString()} customers affected across `
-        : "";
-    els.statusDetail.textContent = `${custText}${activeUnplanned.length} active unplanned ${
+    state = "outage";
+    headline = "Power is out near you";
+    const custText = totalCustomers > 0 ? `${totalCustomers.toLocaleString()} customers affected across ` : "";
+    detail = `${custText}${activeUnplanned.length} active unplanned ${
       activeUnplanned.length === 1 ? "outage" : "outages"
     } on ${netNames} (${data.postcode}, ${data.state}).`;
   } else {
-    els.heroStatus.classList.add("status-clear");
-    els.statusHeadline.textContent = "No active outages reported";
-    els.statusDetail.textContent = `${netNames} (${data.postcode}, ${data.state}) reported no active unplanned outages as of ${formatTime(
+    state = "clear";
+    headline = "No outages reported";
+    detail = `${netNames} (${data.postcode}, ${data.state}) reported no active unplanned outages as of ${formatTime(
       data.fetched_at
     )}.`;
   }
+
+  els.verdict.dataset.state = state;
+  els.statusHeadline.textContent = headline;
+  els.statusDetail.textContent = detail;
+  els.statusState.className = `state ${info.cls}`;
+  els.statusState.textContent = info.text;
+  els.statusAge.textContent = data.fetched_at
+    ? `${formatAge(data.age_seconds)} · updated ${formatTime(data.fetched_at)}`
+    : "";
 
   const warnings = data.warnings || [];
   if (warnings.length > 0) {
@@ -226,6 +246,8 @@ function renderHeroStatus(data) {
     els.statusWarnings.innerHTML = "";
     els.statusWarnings.hidden = true;
   }
+
+  pulseVerdict();
 }
 
 function renderActiveOutages(data) {
@@ -233,35 +255,47 @@ function renderActiveOutages(data) {
   els.activeCount.textContent = String(active.length);
 
   if (data.status === "not_covered" || data.status === "unknown") {
-    els.activeList.innerHTML = `<p class="empty-note">No collected outage feed for postcode ${esc(data.postcode)}.</p>`;
+    els.activeList.innerHTML = `<p class="empty-note">No collected outage feed for postcode ${esc(
+      data.postcode
+    )}.</p>`;
     return;
   }
   if (active.length === 0) {
     const when = data.fetched_at ? ` (last checked ${formatTime(data.fetched_at)})` : "";
-    els.activeList.innerHTML = `<p class="empty-note">No active unplanned outages reported${esc(when)}.</p>`;
+    els.activeList.innerHTML = `<p class="empty-note">No active unplanned outages reported${esc(
+      when
+    )}.</p>`;
     return;
   }
 
   els.activeList.innerHTML = active
     .map((o) => {
-      const suburbs = (o.suburbs || []).length > 0 ? o.suburbs.join(", ") : "Area not specified";
+      const suburbs = (o.suburbs || []).filter(Boolean);
+      const lead = suburbs.slice(0, 2);
+      const rest = suburbs.slice(2);
+      const place = lead.length > 0 ? lead.join(", ") : "Area not specified";
+      const more =
+        rest.length > 0
+          ? `<p class="outage-more">Also affected: ${esc(rest.join(", "))}</p>`
+          : "";
       const cause = o.cause ? o.cause : "Cause not listed";
       const customers =
         typeof o.customers_affected === "number"
           ? o.customers_affected.toLocaleString()
           : "Not stated";
-      return `<article class="outage-row">
-        <div class="outage-row-top">
-          <span class="outage-suburbs">${esc(suburbs)}</span>
-          <span class="badge badge-danger">${esc(o.status)}</span>
+      return `<article class="outage">
+        <div class="outage-head">
+          <h3 class="outage-place">${esc(place)}</h3>
+          <span class="state state-out">${esc(o.status)}</span>
         </div>
-        <div class="outage-facts">
-          <div><span class="fact-label">Cause</span><span class="fact-val">${esc(cause)}</span></div>
-          <div><span class="fact-label">Customers</span><span class="fact-val">${esc(customers)}</span></div>
-          <div><span class="fact-label">Started</span><span class="fact-val">${esc(formatTime(o.started_at))}</span></div>
-          <div><span class="fact-label">Est. restore</span><span class="fact-val">${esc(formatTime(o.estimated_restore_at))}</span></div>
-          <div><span class="fact-label">Last update</span><span class="fact-val">${esc(formatTime(o.updated_at))}</span></div>
-        </div>
+        ${more}
+        <dl class="facts">
+          <div><dt>Cause</dt><dd>${esc(cause)}</dd></div>
+          <div><dt>Customers</dt><dd>${esc(customers)}</dd></div>
+          <div><dt>Started</dt><dd>${esc(formatTime(o.started_at))}</dd></div>
+          <div><dt>Estimated restore</dt><dd>${esc(formatTime(o.estimated_restore_at))}</dd></div>
+          <div><dt>Last update</dt><dd>${esc(formatTime(o.updated_at))}</dd></div>
+        </dl>
       </article>`;
     })
     .join("");
@@ -279,8 +313,7 @@ function renderDurationBars(data) {
     .map((o) => {
       const startMs = new Date(o.started_at).getTime();
       const hours = Number.isNaN(startMs) ? 0 : Math.max(0, (refMs - startMs) / 3600000);
-      const label =
-        (o.suburbs || []).length > 0 ? o.suburbs.slice(0, 3).join(", ") : o.id;
+      const label = (o.suburbs || []).length > 0 ? o.suburbs.slice(0, 3).join(", ") : o.id;
       return { label, hours };
     })
     .sort((a, b) => b.hours - a.hours);
@@ -289,15 +322,13 @@ function renderDurationBars(data) {
 
   els.durationBars.innerHTML = rows
     .map((r) => {
-      const pct = Math.min(100, Math.max(3, Math.round((r.hours / maxHours) * 100)));
-      return `<div class="bar-item">
-        <div class="bar-label">${esc(r.label)}</div>
-        <div class="bar-track-row">
-          <div class="bar-track" aria-hidden="true">
-            <div class="bar-fill" style="width: ${pct}%"></div>
-          </div>
-          <span class="bar-value">${r.hours.toFixed(1)} h</span>
-        </div>
+      const ratio = Math.min(1, Math.max(0.03, r.hours / maxHours));
+      return `<div class="bar">
+        <span class="bar-label">${esc(r.label)}</span>
+        <span class="bar-track" aria-hidden="true">
+          <span class="bar-fill" style="transform: scaleX(${ratio.toFixed(3)})"></span>
+        </span>
+        <span class="bar-value">${r.hours.toFixed(1)} h</span>
       </div>`;
     })
     .join("");
@@ -308,7 +339,9 @@ function renderPlannedOutages(data) {
   els.plannedCount.textContent = String(planned.length);
 
   if (data.status === "not_covered" || data.status === "unknown") {
-    els.plannedList.innerHTML = `<p class="empty-note">No collected schedule for postcode ${esc(data.postcode)}.</p>`;
+    els.plannedList.innerHTML = `<p class="empty-note">No collected schedule for postcode ${esc(
+      data.postcode
+    )}.</p>`;
     return;
   }
   if (planned.length === 0) {
@@ -320,14 +353,16 @@ function renderPlannedOutages(data) {
     .slice(0, 25)
     .map((o) => {
       const suburbs = (o.suburbs || []).length > 0 ? o.suburbs.join(", ") : "Area not specified";
-      const windowText = `${formatClockOnly(o.started_at)} – ${formatClockOnly(o.estimated_restore_at)}`;
+      const windowText = `${formatClockOnly(o.started_at)} to ${formatClockOnly(
+        o.estimated_restore_at
+      )}`;
       const customers =
-        typeof o.customers_affected === "number" ? o.customers_affected.toLocaleString() : "—";
+        typeof o.customers_affected === "number" ? o.customers_affected.toLocaleString() : "Not stated";
       return `<tr>
-        <td class="mono-cell">${esc(formatDateOnly(o.started_at))}</td>
-        <td class="mono-cell">${esc(windowText)}</td>
+        <td class="cell-num">${esc(formatDateOnly(o.started_at))}</td>
+        <td class="cell-num">${esc(windowText)}</td>
         <td>${esc(suburbs)}</td>
-        <td class="mono-cell">${esc(customers)}</td>
+        <td class="num">${esc(customers)}</td>
       </tr>`;
     })
     .join("");
@@ -335,10 +370,10 @@ function renderPlannedOutages(data) {
   els.plannedList.innerHTML = `<table class="data-table">
     <thead>
       <tr>
-        <th>Date</th>
-        <th>Window</th>
-        <th>Suburbs</th>
-        <th>Cust.</th>
+        <th scope="col">Date</th>
+        <th scope="col">Window</th>
+        <th scope="col">Suburbs</th>
+        <th scope="col" class="num">Customers</th>
       </tr>
     </thead>
     <tbody>${rowsHtml}</tbody>
@@ -377,16 +412,13 @@ async function runLookup(postcode, updateHash = true) {
     renderDurationBars(payload);
     renderPlannedOutages(payload);
   } catch (err) {
-    showFormError(`Could not reach local outwatch server: ${err.message}`);
+    showFormError(`Could not reach the local outwatch server: ${err.message}`);
   }
 }
 
 async function init() {
   try {
-    const [healthResp, covResp] = await Promise.all([
-      fetch("/api/health"),
-      fetch("/api/coverage"),
-    ]);
+    const [healthResp, covResp] = await Promise.all([fetch("/api/health"), fetch("/api/coverage")]);
     if (healthResp.ok) {
       const health = await healthResp.json();
       lastServerNow = health.now || null;
@@ -398,7 +430,7 @@ async function init() {
       renderCoverage(cov);
     }
   } catch {
-    els.coveragePill.textContent = "Server unreachable";
+    els.coverageLine.textContent = "Server unreachable";
   }
 
   const hashPc = parseHashPostcode();
@@ -420,7 +452,7 @@ els.form.addEventListener("submit", (event) => {
   runLookup(els.input.value, true);
 });
 
-document.querySelectorAll(".chip[data-postcode]").forEach((btn) => {
+document.querySelectorAll(".example[data-postcode]").forEach((btn) => {
   btn.addEventListener("click", () => {
     runLookup(btn.dataset.postcode, true);
   });
