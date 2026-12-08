@@ -25,7 +25,7 @@ Australian electricity outage maps are split across more than a dozen regional d
 - **Stale-while-error storage**: SQLite snapshot archive (last 30 snapshots per network) plus an inspectable `data/latest.json` fallback.
 - **Explicit freshness states**: `live` (0–10 min), `delayed` (10–60 min), `stale` (>60 min), and `unavailable` (last fetch failed).
 - **Zero third-party dependencies**: Python 3.12 standard library only (`urllib.request`, `sqlite3`, `zoneinfo`, `http.server`, `unittest`) and plain static HTML/CSS/ES modules with no bundler and no runtime CDN.
-- **Dark-first mobile UI**: bento grid with primary postcode lookup above the fold at 390 px, text labels on every state, `localStorage` memory, and `#p=3082` deep links.
+- **Dark control-room layout**: oversized postcode field and an answer-first verdict above the fold at 390 px, a hairline data ledger instead of card grids, text labels on every state, `localStorage` memory, and `#p=3082` deep links.
 
 ## Quick start
 
@@ -67,7 +67,7 @@ py -3 -m unittest discover -s tests -v
 
 ![Not covered state for NSW postcode 2000 with data freshness card](docs/screenshots/not-covered.png)
 
-Visual gate: PASS, tier B, 0 failures, 0 warnings (Playwright at 1440x900 and 390x844). See [docs/screenshots/manifest.json](docs/screenshots/manifest.json).
+Visual gate: pass, tier B, no console errors, no failed requests, no horizontal overflow at 1440x900 or 390x844. See [docs/screenshots/manifest.json](docs/screenshots/manifest.json).
 
 ## Data sources
 

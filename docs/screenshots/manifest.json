@@ -1,10 +1,10 @@
 {
   "url": "http://127.0.0.1:8799/#p=3082",
   "tier": "B",
-  "title": "outwatch — Australian Power Outage Feed",
-  "repo": "G:\\dev\\projects\\outwatch",
-  "gitSha": "a440d38f439f839053d04e8afe146643ae9a83c7",
-  "capturedAt": "2026-12-07T20:56:18.508Z",
+  "title": "outwatch · Australian power outage feed",
+  "repo": "G:\\dev\\clawd\\outwatch",
+  "gitSha": "a4812bd1aab73ff047b8678bc1e76ea31cb92ec9",
+  "capturedAt": "2026-12-08T23:43:50.231Z",
   "viewports": [
     "1440x900",
     "390x844"
@@ -14,11 +14,15 @@
   "screenshots": [
     {
       "file": "docs/screenshots/hero-desktop.png",
-      "bytes": 279083
+      "bytes": 61023
     },
     {
       "file": "docs/screenshots/hero-mobile.png",
-      "bytes": 280395
+      "bytes": 33004
+    },
+    {
+      "file": "docs/screenshots/not-covered.png",
+      "bytes": 59298
     }
   ],
   "results": {
@@ -27,18 +31,24 @@
     "failedRequests": [],
     "overflow": false,
     "mobile": {
-      "available": true,
-      "status": 200,
       "overflow": false,
-      "kb": 274
+      "kb": 7,
+      "scrollHeight": 6889
     },
     "focus": {
       "sampled": 6,
       "withFocusStyle": 6,
       "samples": [
         {
+          "tag": "A",
+          "text": "outwatch",
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
+          "boxShadow": "none"
+        },
+        {
           "tag": "INPUT",
-          "text": "",
+          "text": "3082",
           "outlineStyle": "solid",
           "outlineWidth": "2px",
           "boxShadow": "none"
@@ -46,36 +56,29 @@
         {
           "tag": "BUTTON",
           "text": "Check my area",
-          "outlineStyle": "auto",
-          "outlineWidth": "1px",
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
           "boxShadow": "none"
         },
         {
           "tag": "BUTTON",
           "text": "3082 VIC",
-          "outlineStyle": "auto",
-          "outlineWidth": "1px",
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
           "boxShadow": "none"
         },
         {
           "tag": "BUTTON",
           "text": "6000 WA",
-          "outlineStyle": "auto",
-          "outlineWidth": "1px",
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
           "boxShadow": "none"
         },
         {
           "tag": "BUTTON",
           "text": "3000 VIC",
-          "outlineStyle": "auto",
-          "outlineWidth": "1px",
-          "boxShadow": "none"
-        },
-        {
-          "tag": "BUTTON",
-          "text": "2000 NSW",
-          "outlineStyle": "auto",
-          "outlineWidth": "1px",
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
           "boxShadow": "none"
         }
       ]
@@ -85,22 +88,16 @@
       "matches": true,
       "infinite": 0
     },
-    "scene": {
-      "canvasCount": 0,
-      "fallbackExists": false,
-      "fallbackVisible": false,
-      "stats": null
-    },
     "bundleKb": {
       "uncompressed": {
-        "js": 15,
-        "css": 10,
-        "total": 25
+        "js": 15.4,
+        "css": 13.2,
+        "total": 28.6
       },
       "gzip": {
-        "jsKb": 4,
-        "cssKb": 2,
-        "totalKb": 7
+        "jsKb": 4.5,
+        "cssKb": 3,
+        "totalKb": 7.5
       }
     }
   }
