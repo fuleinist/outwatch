@@ -38,3 +38,7 @@ class NetworkAdapter(Protocol):
         self, payload: Any, now: datetime | None = None
     ) -> ParseResult:
         """Parse a decoded JSON payload and return records plus drop counts."""
+
+    def history_samples(self, payload: Any) -> list[dict[str, Any]]:
+        """Return completed-outage history samples; no history by default."""
+        return []

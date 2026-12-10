@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta
@@ -13,6 +14,7 @@ from outwatch.normalize import MELBOURNE_TZ
 from outwatch.server import (
     ServerContext,
     build_coverage_payload,
+    build_estimates_payload,
     build_health_payload,
     build_lookup_payload,
     build_outages_payload,
@@ -137,6 +139,137 @@ class ApiPayloadTests(unittest.TestCase):
         self.assertEqual(res["network"], "ausnet")
         self.assertEqual(res["state"], "live")
         self.assertEqual(len(res["outages"]), 13)
+
+
+class EstimatesPayloadTests(unittest.TestCase):
+    """Verify the /api/estimates builder and per-outage estimate attachment."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.store = OutageStore(
+            db_path=Path(self._tmp.name) / "outwatch.db",
+            latest_path=Path(self._tmp.name) / "latest.json",
+        )
+        run_collect(
+            store=self.store,
+            fixture_dir=FIXTURES_DIR,
+            now=FIXED_NOW,
+            stream=io.StringIO(),
+        )
+        self.ctx = ServerContext(
+            store=self.store,
+            fixtures_mode=True,
+            now_fn=lambda: FIXED_NOW + timedelta(seconds=30),
+        )
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def _new_store(self) -> OutageStore:
+        """Build a second store sharing the temp directory."""
+        return OutageStore(
+            db_path=Path(self._tmp.name) / "second.db",
+            latest_path=Path(self._tmp.name) / "second-latest.json",
+        )
+
+    def test_estimates_payload_for_collected_network(self) -> None:
+        payload = build_estimates_payload(self.ctx, "ausnet")
+        self.assertEqual(payload["network"], "ausnet")
+        self.assertEqual(payload["network_name"], "AusNet Services")
+        self.assertEqual(payload["generated_at"], "2026-12-07T06:05:30+11:00")
+        self.assertEqual(
+            payload["method"],
+            "Median and 80% range from completed unplanned outage records. "
+            "Small samples are labelled.",
+        )
+        self.assertTrue(payload["sample_data"])
+        summary = payload["summary"]
+        self.assertEqual(summary["total_samples"], 4)
+        self.assertEqual(len(summary["buckets"]), 1)
+        bucket = summary["buckets"][0]
+        self.assertEqual(bucket["cause_bucket"], "unknown")
+        self.assertEqual(bucket["n"], 4)
+        self.assertEqual(bucket["median_minutes"], 61)
+        self.assertEqual(bucket["p10_minutes"], 39)
+        self.assertEqual(bucket["p90_minutes"], 121)
+        self.assertEqual(bucket["confidence"], "early")
+        self.assertEqual(summary["aggregates"][0]["kind"], "unplanned")
+        self.assertEqual(summary["aggregates"][0]["n"], 4)
+        self.assertEqual(summary["sources"]["feed_actual"], 4)
+        self.assertEqual(summary["sources"]["observed_close"], 0)
+
+    def test_estimates_unknown_network_raises(self) -> None:
+        with self.assertRaises(KeyError):
+            build_estimates_payload(self.ctx, "nope")
+
+    def test_estimates_uncollected_network_has_null_summary(self) -> None:
+        payload = build_estimates_payload(self.ctx, "ausgrid")
+        self.assertIsNone(payload["summary"])
+        self.assertEqual(payload["message"], "This network is not collected.")
+        self.assertEqual(payload["network_name"], "Ausgrid")
+
+    def test_lookup_payload_attaches_estimates(self) -> None:
+        vic = build_lookup_payload(self.ctx, "3082")
+        for outage in vic["outages"]:
+            if outage["kind"] != "unplanned":
+                self.assertIsNone(outage.get("estimate"))
+                continue
+            est = outage.get("estimate")
+            self.assertIsInstance(est, dict)
+            self.assertTrue(est["label"])
+            self.assertEqual(est["confidence"], "early")
+            self.assertEqual(est["median_minutes"], 61)
+            self.assertIn(est["basis"], ("cause", "network"))
+        # WA has no history samples, so its outages carry no estimate.
+        wa = build_lookup_payload(self.ctx, "6000")
+        for outage in wa["outages"]:
+            self.assertIsNone(outage.get("estimate"))
+
+    def test_outages_payload_attaches_estimates(self) -> None:
+        res = build_outages_payload(self.ctx, "ausnet")
+        saw_unplanned = False
+        for outage in res["outages"]:
+            if outage["kind"] != "unplanned":
+                self.assertIsNone(outage.get("estimate"))
+                continue
+            saw_unplanned = True
+            est = outage.get("estimate")
+            self.assertIsInstance(est, dict)
+            self.assertTrue(est["label"])
+        self.assertTrue(saw_unplanned)
+
+    def test_estimates_falls_back_to_latest_json(self) -> None:
+        store2 = self._new_store()
+        embedded = {
+            "total_samples": 9,
+            "buckets": [],
+            "aggregates": [],
+            "window": {"from": None, "to": None},
+            "sources": {"feed_actual": 9, "observed_close": 0},
+        }
+        doc = {
+            "generated_at": "2026-12-07T06:05:00+11:00",
+            "sample_data": True,
+            "networks": {
+                "ausnet": {
+                    "name": "AusNet Services",
+                    "state": "live",
+                    "estimates": embedded,
+                    "outages": [],
+                }
+            },
+        }
+        Path(store2.latest_path).write_text(json.dumps(doc), encoding="utf-8")
+        ctx2 = ServerContext(store=store2, fixtures_mode=True)
+        payload = build_estimates_payload(ctx2, "ausnet")
+        self.assertEqual(payload["summary"], embedded)
+
+    def test_estimates_without_history_or_latest_json(self) -> None:
+        store3 = self._new_store()
+        ctx3 = ServerContext(store=store3, fixtures_mode=True)
+        payload = build_estimates_payload(ctx3, "ausnet")
+        self.assertEqual(payload["summary"]["total_samples"], 0)
+        self.assertEqual(payload["summary"]["buckets"], [])
 
 
 if __name__ == "__main__":

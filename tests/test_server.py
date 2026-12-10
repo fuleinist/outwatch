@@ -104,6 +104,23 @@ class ServerHttpTests(unittest.TestCase):
         self.assertEqual(code, 200)
         self.assertEqual(len(snaps["snapshots"]), 1)
 
+    def test_estimates_route(self) -> None:
+        code, data = self._get_json("/api/estimates?network=ausnet")
+        self.assertEqual(code, 200)
+        self.assertEqual(data["network"], "ausnet")
+        self.assertEqual(data["summary"]["total_samples"], 4)
+        self.assertEqual(data["summary"]["buckets"][0]["cause_bucket"], "unknown")
+        self.assertEqual(data["summary"]["buckets"][0]["confidence"], "early")
+
+        code, ausgrid = self._get_json("/api/estimates?network=ausgrid")
+        self.assertEqual(code, 200)
+        self.assertIsNone(ausgrid["summary"])
+        self.assertEqual(ausgrid["message"], "This network is not collected.")
+
+        code, bad = self._get_json("/api/estimates?network=nope")
+        self.assertEqual(code, 400)
+        self.assertIn("Unknown network", bad["error"])
+
     def test_static_assets_and_404(self) -> None:
         code, ctype, body = self._get("/")
         self.assertEqual(code, 200)

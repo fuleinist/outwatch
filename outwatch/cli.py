@@ -82,13 +82,24 @@ def run_collect(
             )
             if isinstance(adapter, AusNetAdapter):
                 _sync_ausnet_postcodes(adapter, store, fixture_dir)
+            history_fn = getattr(adapter, "history_samples", None)
+            history_rows = history_fn(payload) if callable(history_fn) else []
+            history_n = store.record_history(history_rows)
+            closed_n = store.track_episodes(
+                adapter.network_id,
+                [o.to_dict() for o in result.outages],
+                fetched_iso,
+            )
             elapsed = time.monotonic() - t0
             unplanned_n = sum(1 for o in result.outages if o.kind == "unplanned")
             planned_n = sum(1 for o in result.outages if o.kind == "planned")
+            history_suffix = (
+                f" {history_n} history, {closed_n} closed" if history_n > 0 else ""
+            )
             print(
                 f"{adapter.network_id} ok {len(result.outages)} records "
                 f"({unplanned_n} unplanned, {planned_n} planned, "
-                f"{result.dropped_count} dropped) {elapsed:.2f}s",
+                f"{result.dropped_count} dropped){history_suffix} {elapsed:.2f}s",
                 file=out_stream,
             )
             successes += 1

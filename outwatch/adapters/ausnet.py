@@ -6,6 +6,11 @@ from datetime import datetime
 from typing import Any
 
 from outwatch.adapters.base import ParseResult
+from outwatch.estimate import (
+    MAX_DURATION_MINUTES,
+    MIN_DURATION_MINUTES,
+    bucket_cause,
+)
 from outwatch.fetch import fetch_json
 from outwatch.normalize import (
     AUSNET_STATUS_LABELS,
@@ -116,6 +121,70 @@ class AusNetAdapter:
             raw_count=len(records),
             dropped_count=dropped,
         )
+
+    def history_samples(
+        self, payload: Any, now: datetime | None = None
+    ) -> list[dict[str, Any]]:
+        """Extract completed unplanned outage samples from a combined payload.
+
+        Keeps records that are unplanned and have both an unplanned start time
+        and an actual restoration time, drops durations outside the sane range,
+        and deduplicates by outage id (first occurrence wins).
+        """
+        if isinstance(payload, dict) and isinstance(payload.get("data"), list):
+            records = payload["data"]
+        elif isinstance(payload, list):
+            records = payload
+        else:
+            raise ValueError("AusNet payload must be a list or {'data': [...]}")
+
+        ref_now = ensure_aware(now)
+        recorded_at = to_iso(ref_now) or ""
+        samples: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+
+        for rec in records:
+            if not isinstance(rec, dict):
+                continue
+            if str(rec.get("type") or "") != "Unplanned":
+                continue
+            raw_id = str(rec.get("id") or rec.get("incident") or "").strip()
+            if not raw_id:
+                continue
+            start_dt = parse_melbourne_time(rec.get("unplannedStartTime"))
+            restored_dt = parse_melbourne_time(rec.get("actualTimeOfRestoration"))
+            if start_dt is None or restored_dt is None:
+                continue
+            duration_minutes = int(
+                round((restored_dt - start_dt).total_seconds() / 60)
+            )
+            if (
+                duration_minutes < MIN_DURATION_MINUTES
+                or duration_minutes > MAX_DURATION_MINUTES
+            ):
+                continue
+            if raw_id in seen_ids:
+                continue
+            seen_ids.add(raw_id)
+            cause = str(rec.get("cause") or "").strip()
+            suburbs, _postcodes = _extract_details(rec)
+            samples.append(
+                {
+                    "network_id": self.network_id,
+                    "outage_id": f"{self.network_id}:{raw_id}",
+                    "kind": "unplanned",
+                    "cause": cause,
+                    "cause_bucket": bucket_cause(cause),
+                    "suburbs": suburbs,
+                    "started_at": to_iso(start_dt) or "",
+                    "restored_at": to_iso(restored_dt) or "",
+                    "duration_minutes": duration_minutes,
+                    "customers_affected": _to_int(rec.get("nmiCount")),
+                    "source": "feed_actual",
+                    "recorded_at": recorded_at,
+                }
+            )
+        return samples
 
     def _normalise(
         self, rec: dict[str, Any], kind: str, ref_now: datetime

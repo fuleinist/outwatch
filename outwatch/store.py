@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
 from contextlib import contextmanager
@@ -9,8 +10,21 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
 
+from outwatch.estimate import (
+    MAX_DURATION_MINUTES,
+    MIN_DURATION_MINUTES,
+    bucket_cause,
+    build_summary,
+    estimate_for_outage,
+)
 from outwatch.networks import collected_networks
-from outwatch.normalize import Outage, compute_freshness, ensure_aware, to_iso
+from outwatch.normalize import (
+    Outage,
+    compute_freshness,
+    ensure_aware,
+    parse_iso_offset_time,
+    to_iso,
+)
 
 MAX_SNAPSHOTS_PER_NETWORK = 30
 DEFAULT_DB_PATH = Path("data/outwatch.db")
@@ -76,6 +90,39 @@ class OutageStore:
             );
             CREATE INDEX IF NOT EXISTS idx_postcodes_code
                 ON postcodes(postcode);
+
+            CREATE TABLE IF NOT EXISTS outage_history (
+                network_id TEXT NOT NULL,
+                outage_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                cause TEXT NOT NULL DEFAULT '',
+                cause_bucket TEXT NOT NULL,
+                suburbs TEXT NOT NULL DEFAULT '[]',
+                started_at TEXT,
+                restored_at TEXT,
+                duration_minutes INTEGER NOT NULL,
+                customers_affected INTEGER,
+                source TEXT NOT NULL,
+                recorded_at TEXT NOT NULL,
+                PRIMARY KEY (network_id, outage_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_history_network
+                ON outage_history(network_id, kind);
+
+            CREATE TABLE IF NOT EXISTS outage_episodes (
+                network_id TEXT NOT NULL,
+                outage_id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                cause TEXT NOT NULL DEFAULT '',
+                cause_bucket TEXT NOT NULL,
+                suburbs TEXT NOT NULL DEFAULT '[]',
+                started_at TEXT,
+                first_seen_at TEXT NOT NULL,
+                last_seen_at TEXT NOT NULL,
+                seen_count INTEGER NOT NULL DEFAULT 0,
+                missing_count INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (network_id, outage_id)
+            );
             """
         )
 
@@ -305,6 +352,201 @@ class OutageStore:
             "outages": outages,
         }
 
+    def record_history(self, samples: list[dict[str, Any]]) -> int:
+        """Insert completed-outage history samples; return the inserted count.
+
+        Rows are inserted with INSERT OR IGNORE, so repeated collection passes
+        never duplicate a row for the same network and outage id.
+        """
+        inserted = 0
+        with self._connect() as conn:
+            for sample in samples:
+                cause = str(sample.get("cause") or "")
+                cause_bucket = str(sample.get("cause_bucket") or "") or bucket_cause(
+                    cause
+                )
+                cur = conn.execute(
+                    """
+                    INSERT OR IGNORE INTO outage_history
+                        (network_id, outage_id, kind, cause, cause_bucket, suburbs,
+                         started_at, restored_at, duration_minutes, customers_affected,
+                         source, recorded_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(sample.get("network_id") or ""),
+                        str(sample.get("outage_id") or ""),
+                        str(sample.get("kind") or "unplanned"),
+                        cause,
+                        cause_bucket,
+                        json.dumps(sample.get("suburbs") or [], ensure_ascii=False),
+                        sample.get("started_at"),
+                        sample.get("restored_at"),
+                        int(sample.get("duration_minutes") or 0),
+                        sample.get("customers_affected"),
+                        str(sample.get("source") or "feed_actual"),
+                        str(sample.get("recorded_at") or ""),
+                    ),
+                )
+                inserted += cur.rowcount
+        return inserted
+
+    def history_samples(
+        self, network_id: str | None = None, kind: str = "unplanned"
+    ) -> list[dict[str, Any]]:
+        """Return stored history samples as dicts ordered by started_at ascending.
+
+        Each dict carries the same keys as the input samples, with suburbs
+        decoded back from JSON text.
+        """
+        with self._connect() as conn:
+            if network_id is None:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM outage_history
+                    WHERE kind = ?
+                    ORDER BY started_at ASC
+                    """,
+                    (kind,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT * FROM outage_history
+                    WHERE network_id = ? AND kind = ?
+                    ORDER BY started_at ASC
+                    """,
+                    (network_id, kind),
+                ).fetchall()
+        samples: list[dict[str, Any]] = []
+        for row in rows:
+            sample = dict(row)
+            try:
+                sample["suburbs"] = json.loads(sample.get("suburbs") or "[]")
+            except json.JSONDecodeError:
+                sample["suburbs"] = []
+            samples.append(sample)
+        return samples
+
+    def track_episodes(
+        self, network_id: str, outages: list[dict[str, Any]], fetched_at: str
+    ) -> int:
+        """Track active unplanned episodes and close ones that vanish twice.
+
+        Called only after a successful snapshot. Every current unplanned outage
+        is upserted as an episode; stored episodes missing from the current
+        list have their missing_count incremented. An episode closes when its
+        missing_count reaches 2: the duration from started_at (or first_seen_at
+        when started_at is missing) to last_seen_at is computed and stored as
+        an "observed_close" history sample when it falls inside the sane
+        duration range, then the episode row is deleted. All timestamps come
+        from the arguments; nothing here reads the current time.
+        """
+        current_ids: set[str] = set()
+        closed = 0
+        with self._connect() as conn:
+            for outage in outages:
+                if outage.get("kind") != "unplanned":
+                    continue
+                outage_id = str(outage.get("id") or "")
+                if not outage_id:
+                    continue
+                current_ids.add(outage_id)
+                cause = str(outage.get("cause") or "")
+                cause_bucket = str(outage.get("cause_bucket") or "") or bucket_cause(
+                    cause
+                )
+                suburbs = json.dumps(outage.get("suburbs") or [], ensure_ascii=False)
+                conn.execute(
+                    """
+                    INSERT INTO outage_episodes
+                        (network_id, outage_id, kind, cause, cause_bucket, suburbs,
+                         started_at, first_seen_at, last_seen_at, seen_count, missing_count)
+                    VALUES (?, ?, 'unplanned', ?, ?, ?, ?, ?, ?, 1, 0)
+                    ON CONFLICT(network_id, outage_id) DO UPDATE SET
+                        cause = excluded.cause,
+                        cause_bucket = excluded.cause_bucket,
+                        suburbs = excluded.suburbs,
+                        started_at = excluded.started_at,
+                        last_seen_at = excluded.last_seen_at,
+                        seen_count = seen_count + 1,
+                        missing_count = 0
+                    """,
+                    (
+                        network_id,
+                        outage_id,
+                        cause,
+                        cause_bucket,
+                        suburbs,
+                        outage.get("started_at"),
+                        fetched_at,
+                        fetched_at,
+                    ),
+                )
+            if current_ids:
+                placeholders = ",".join("?" for _ in current_ids)
+                conn.execute(
+                    f"""
+                    UPDATE outage_episodes
+                    SET missing_count = missing_count + 1
+                    WHERE network_id = ? AND kind = 'unplanned'
+                      AND outage_id NOT IN ({placeholders})
+                    """,
+                    (network_id, *sorted(current_ids)),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE outage_episodes
+                    SET missing_count = missing_count + 1
+                    WHERE network_id = ? AND kind = 'unplanned'
+                    """,
+                    (network_id,),
+                )
+            rows = conn.execute(
+                """
+                SELECT * FROM outage_episodes
+                WHERE network_id = ? AND kind = 'unplanned' AND missing_count >= 2
+                ORDER BY outage_id ASC
+                """,
+                (network_id,),
+            ).fetchall()
+            for row in rows:
+                start_at = row["started_at"] or row["first_seen_at"]
+                end_at = row["last_seen_at"]
+                start_dt = parse_iso_offset_time(start_at)
+                end_dt = parse_iso_offset_time(end_at)
+                if start_dt is not None and end_dt is not None:
+                    duration = int(round((end_dt - start_dt).total_seconds() / 60))
+                    if MIN_DURATION_MINUTES <= duration <= MAX_DURATION_MINUTES:
+                        conn.execute(
+                            """
+                            INSERT OR IGNORE INTO outage_history
+                                (network_id, outage_id, kind, cause, cause_bucket,
+                                 suburbs, started_at, restored_at, duration_minutes,
+                                 customers_affected, source, recorded_at)
+                            VALUES (?, ?, 'unplanned', ?, ?, ?, ?, ?, ?, NULL,
+                                    'observed_close', ?)
+                            """,
+                            (
+                                row["network_id"],
+                                row["outage_id"],
+                                row["cause"],
+                                row["cause_bucket"],
+                                row["suburbs"],
+                                start_at,
+                                end_at,
+                                duration,
+                                fetched_at,
+                            ),
+                        )
+                conn.execute(
+                    "DELETE FROM outage_episodes WHERE network_id = ? AND outage_id = ?",
+                    (row["network_id"], row["outage_id"]),
+                )
+                closed += 1
+        return closed
+
     def write_latest_json(
         self,
         now: datetime | None = None,
@@ -318,6 +560,12 @@ class OutageStore:
         networks_payload: dict[str, Any] = {}
         for net in collected_networks():
             state = self.get_network_state(net.id, ref_now)
+            summary = build_summary(self.history_samples(net.id))
+            outages_payload: list[dict[str, Any]] = []
+            for outage in state["outages"]:
+                item = copy.deepcopy(outage)
+                item["estimate"] = estimate_for_outage(item, summary)
+                outages_payload.append(item)
             networks_payload[net.id] = {
                 "network_id": net.id,
                 "network_name": net.name,
@@ -328,7 +576,8 @@ class OutageStore:
                 "error": state["error"],
                 "record_count": state["record_count"],
                 "source_url": net.source_url,
-                "outages": state["outages"],
+                "outages": outages_payload,
+                "estimates": summary,
             }
         doc = {
             "generated_at": to_iso(ref_now),

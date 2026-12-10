@@ -517,6 +517,18 @@ a:hover {
   overflow-wrap: anywhere;
 }
 
+.outage-estimate {
+  margin: 10px 0 0;
+  font-size: var(--fs-3);
+  overflow-wrap: anywhere;
+}
+
+.estimate-range {
+  font-size: var(--fs-4);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Duration ledger */
 
 .bar-list {
@@ -623,6 +635,26 @@ a:hover {
 
 .cell-num {
   font-variant-numeric: tabular-nums;
+}
+
+.estimate-table {
+  margin-top: 10px;
+}
+
+.estimate-note {
+  margin: 12px 0 0;
+  max-width: 52ch;
+  font-size: var(--fs-3);
+  color: var(--muted);
+}
+
+.estimate-meta {
+  margin: 6px 0 0;
+  max-width: 60ch;
+  font-size: var(--fs-3);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .net-note {

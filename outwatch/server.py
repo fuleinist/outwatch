@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import mimetypes
 from dataclasses import dataclass
@@ -13,7 +14,8 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from outwatch import __version__
-from outwatch.networks import get_network, list_networks
+from outwatch.estimate import build_summary, estimate_for_outage
+from outwatch.networks import collected_networks, get_network, list_networks
 from outwatch.normalize import ensure_aware, to_iso
 from outwatch.postcodes import is_valid_postcode, resolve_postcode
 from outwatch.store import OutageStore
@@ -57,6 +59,37 @@ def _sort_outages(
         return (pc_match, kind_rank, cust_rank, started)
 
     return sorted(outages, key=key)
+
+
+def _network_estimates(ctx: ServerContext) -> dict[str, dict[str, Any]]:
+    """Return estimate summaries for networks that have SQLite history samples."""
+    summaries: dict[str, dict[str, Any]] = {}
+    for net in collected_networks():
+        samples = ctx.store.history_samples(net.id)
+        if samples:
+            summaries[net.id] = build_summary(samples)
+    return summaries
+
+
+def _attach_estimates(
+    outages: list[dict[str, Any]], summaries: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Return outage dicts carrying an "estimate" field without mutating inputs.
+
+    Networks with SQLite history samples get a freshly computed estimate;
+    otherwise the estimate embedded in the stored payload is kept, defaulting
+    to None. Planned outages always end up with None.
+    """
+    decorated: list[dict[str, Any]] = []
+    for rec in outages:
+        item = copy.deepcopy(rec)
+        summary = summaries.get(str(item.get("network_id") or ""))
+        if summary is not None:
+            item["estimate"] = estimate_for_outage(item, summary)
+        else:
+            item.setdefault("estimate", None)
+        decorated.append(item)
+    return decorated
 
 
 def build_health_payload(ctx: ServerContext) -> dict[str, Any]:
@@ -172,6 +205,7 @@ def build_lookup_payload(ctx: ServerContext, postcode: str) -> dict[str, Any]:
         for st in collected_states:
             outages.extend(st["outages"])
         outages = _sort_outages(outages, postcode=postcode)
+        outages = _attach_estimates(outages, _network_estimates(ctx))
         worst = max(
             collected_states,
             key=lambda s: _STATE_PRIORITY.get(s["state"], 0),
@@ -221,7 +255,49 @@ def build_outages_payload(ctx: ServerContext, network_id: str) -> dict[str, Any]
         "fetched_at": st["fetched_at"],
         "age_seconds": st["age_seconds"],
         "error": st["error"],
-        "outages": _sort_outages(st["outages"]),
+        "outages": _attach_estimates(
+            _sort_outages(st["outages"]), _network_estimates(ctx)
+        ),
+        "sample_data": ctx.is_sample_data(),
+    }
+
+
+def build_estimates_payload(ctx: ServerContext, network_id: str) -> dict[str, Any]:
+    """Build JSON response for GET /api/estimates?network=ID.
+
+    Raises KeyError for unknown networks so the handler can answer 400.
+    """
+    net = get_network(network_id)
+    if net is None:
+        raise KeyError(network_id)
+    now = ensure_aware(ctx.now_fn())
+    if not net.collected:
+        return {
+            "network": net.id,
+            "network_name": net.name,
+            "summary": None,
+            "message": "This network is not collected.",
+            "sample_data": ctx.is_sample_data(),
+        }
+    samples = ctx.store.history_samples(net.id)
+    if samples:
+        summary = build_summary(samples)
+    else:
+        latest = ctx.store.read_latest_json()
+        entry = (latest or {}).get("networks", {}).get(net.id) or {}
+        embedded = entry.get("estimates")
+        summary = (
+            embedded if isinstance(embedded, dict) else build_summary([])
+        )
+    return {
+        "network": net.id,
+        "network_name": net.name,
+        "generated_at": to_iso(now),
+        "summary": summary,
+        "method": (
+            "Median and 80% range from completed unplanned outage records. "
+            "Small samples are labelled."
+        ),
         "sample_data": ctx.is_sample_data(),
     }
 
@@ -268,6 +344,9 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/outages":
                 self._handle_outages(params)
                 return
+            if path == "/api/estimates":
+                self._handle_estimates(params)
+                return
             if path == "/api/snapshots":
                 self._handle_snapshots(params)
                 return
@@ -303,6 +382,18 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
             return
         self._send_json(
             HTTPStatus.OK, build_outages_payload(self.server.context, net_id)
+        )
+
+    def _handle_estimates(self, params: dict[str, list[str]]) -> None:
+        net_id = (params.get("network") or [""])[0].strip().lower()
+        if not net_id or get_network(net_id) is None:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": f"Unknown network: {net_id or '(empty)'}"},
+            )
+            return
+        self._send_json(
+            HTTPStatus.OK, build_estimates_payload(self.server.context, net_id)
         )
 
     def _handle_snapshots(self, params: dict[str, list[str]]) -> None:
