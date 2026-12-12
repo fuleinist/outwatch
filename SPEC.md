@@ -269,3 +269,75 @@ exists`, `## Features`, `## Quick start`, `## Screenshots`, `## Data sources`,
 - `py -3 -m outwatch serve --port 8787` plus curl checks on every endpoint
 - `node G:\dev\clawd\agents\repo-builder\scripts\gui-audit.mjs --url http://127.0.0.1:8787 --tier B --out docs/screenshots --repo .`
 - `git status --porcelain` clean after the final commit
+
+## 13. Restoration estimates (restorecast)
+
+Question: "how long until the power is back?" For every active unplanned outage,
+outwatch answers with a restoration estimate built only from real completed outage
+records for that network. The refusal rule: with fewer than 3 completed samples the
+tool shows no number, only the sample count and the reason ("Not enough history for
+an estimate"). No interpolation, no fitted distribution, no fabricated durations.
+
+### Sample sources
+
+- `feed_actual`: completed incidents recorded by the distributor feed itself. The
+  AusNet combined outage feed carries unplanned incidents with an actual restoration
+  time; each collect extracts them into the `outage_history` table.
+- `observed_close`: episodes watched across snapshots. When an unplanned outage
+  disappears from two consecutive fetches, the episode closes and the observed
+  duration (last seen minus start) is stored as an `observed_close` sample.
+
+Samples are deduplicated by network and outage id, kept only for durations between 5
+minutes and 21 days, and never overwritten: an `observed_close` row never replaces an
+existing `feed_actual` row.
+
+### Cause buckets
+
+Free-text causes map onto six fixed buckets, matched in order, with empty or
+unrecognised text becoming `unknown`: `weather`, `vegetation`, `equipment`,
+`third-party`, `overload`, `unknown`.
+
+### Statistics
+
+Per cause bucket and per network, outwatch reports the median (50th percentile) plus
+an 80% range from p10 to p90 using the nearest-rank method: rank is
+`ceil(pct / 100 * n)`, clamped to the first and last sorted value.
+
+### Confidence thresholds
+
+- `ok` at 8 or more completed samples; the label reads "Typically back in about ...".
+- `early` at 3 to 7 samples; the label reads "Early estimate: about ...".
+- `insufficient` below 3 samples; no number, only the sample count.
+
+### API shape
+
+`GET /api/estimates?network=<id>`:
+
+- Collected network: `{"network", "network_name", "generated_at", "summary",
+  "method", "sample_data"}`. The `summary` carries `total_samples`, per-cause
+  `buckets` sorted by sample count, unplanned `aggregates`, the `window` (earliest
+  start, latest restoration) and `sources` counts.
+- Not collected (for example Ausgrid): `summary` is null plus
+  `"message": "This network is not collected."`.
+- Unknown network: HTTP 400 with `{"error": "Unknown network: <id>"}`.
+
+Every outage payload (`/api/lookup`, `/api/outages`) carries an `estimate` object on
+each unplanned outage: `basis` (`cause` or `network`), `cause_bucket`, `n`,
+`confidence`, `median_minutes`, `p10_minutes`, `p90_minutes` (null when
+insufficient), `label`, `range_label` and `note`. The cause bucket is preferred when
+it holds 3 or more samples, otherwise the network aggregate is used. Planned
+outages carry `estimate: null`.
+
+### Static snapshot
+
+`data/latest.json` gains an `estimates` block per network (the same summary shape)
+and an `estimate` key on every outage item, so the fallback file and the API agree.
+
+### Limits
+
+- Western Power history accrues slowly: the WA adapter contributes no `feed_actual`
+  samples yet, so WA samples only arrive as observed episodes across snapshots.
+- Upstream cause text is often blank or free-form, so many samples land in
+  `unknown`.
+- An estimate is not a promise. Restoration depends on fault size, crew
+  availability, weather and damage assessment, and the UI says so explicitly.

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from outwatch.adapters.base import ParseResult
+from outwatch.adapters.base import NetworkAdapter, ParseResult
 from outwatch.fetch import fetch_json
 from outwatch.normalize import (
     Outage,
@@ -36,7 +36,7 @@ def _to_int(value: Any) -> int | None:
         return None
 
 
-class WesternPowerAdapter:
+class WesternPowerAdapter(NetworkAdapter):
     """Adapter for Western Power public all-outages JSON array."""
 
     network_id = "westernpower"

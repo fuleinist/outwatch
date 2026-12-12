@@ -26,6 +26,7 @@ Australian electricity outage maps are split across more than a dozen regional d
 - **Explicit freshness states**: `live` (0–10 min), `delayed` (10–60 min), `stale` (>60 min), and `unavailable` (last fetch failed).
 - **Zero third-party dependencies**: Python 3.12 standard library only (`urllib.request`, `sqlite3`, `zoneinfo`, `http.server`, `unittest`) and plain static HTML/CSS/ES modules with no bundler and no runtime CDN.
 - **Dark control-room layout**: oversized postcode field and an answer-first verdict above the fold at 390 px, a hairline data ledger instead of card grids, text labels on every state, `localStorage` memory, and `#p=3082` deep links.
+- **Restoration estimates**: per-outage median and 80% range from completed outage history, with the sample size shown; fewer than 3 completed cases shows a labelled refusal instead of a number.
 
 ## Quick start
 
@@ -103,7 +104,8 @@ AusNet's Victorian postcode index (`https://outagetrackerservice.ausnetservices.
 - Western Power's public feed does not include postcodes, so WA lookups return all current Western Power network incidents with an explicit warning.
 - NSW and QLD postcodes are shared by multiple distributors; `outwatch` returns the state, candidate network names, and a split-unavailable warning rather than guessing.
 - Feeds report suburb or incident-level outages rather than individual street addresses or smart-meter status.
-- No push alerts, email notifications, street polygons, user accounts, or restoration-time forecasting.
+- Restoration estimates use completed AusNet incidents and episodes outwatch observed closing; fewer than 3 cases shows no number, only the sample count.
+- No push alerts, email notifications, street polygons, user accounts, or promised restoration times.
 
 ## License
 

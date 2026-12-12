@@ -31,6 +31,8 @@ const els = {
   durationBars: document.getElementById("duration-bars"),
   plannedCount: document.getElementById("planned-count"),
   plannedList: document.getElementById("planned-list"),
+  estimatesWindow: document.getElementById("estimates-window"),
+  estimatesBody: document.getElementById("estimates-body"),
   footerBuild: document.getElementById("footer-build"),
 };
 
@@ -58,6 +60,19 @@ function formatAge(seconds) {
   if (hours < 24) return remMins > 0 ? `${hours}h ${remMins}m ago` : `${hours}h ago`;
   const days = Math.floor(hours / 24);
   return `${days}d ago`;
+}
+
+function formatDuration(minutes) {
+  const total = Math.round(Number(minutes) || 0);
+  if (total < 60) return `${total} m`;
+  if (total < 1440) {
+    const hours = Math.floor(total / 60);
+    const remainder = total % 60;
+    return remainder > 0 ? `${hours} h ${remainder} m` : `${hours} h`;
+  }
+  const days = Math.floor(total / 1440);
+  const hours = Math.floor((total % 1440) / 60);
+  return hours > 0 ? `${days} d ${hours} h` : `${days} d`;
 }
 
 function formatTime(iso) {
@@ -283,6 +298,15 @@ function renderActiveOutages(data) {
         typeof o.customers_affected === "number"
           ? o.customers_affected.toLocaleString()
           : "Not stated";
+      const est = o.estimate || null;
+      const estimateHtml =
+        est && est.label
+          ? `<p class="outage-estimate">${esc(est.label)}${
+              est.range_label
+                ? ` <span class="estimate-range">${esc(est.range_label)}</span>`
+                : ""
+            }</p>`
+          : "";
       return `<article class="outage">
         <div class="outage-head">
           <h3 class="outage-place">${esc(place)}</h3>
@@ -296,6 +320,7 @@ function renderActiveOutages(data) {
           <div><dt>Estimated restore</dt><dd>${esc(formatTime(o.estimated_restore_at))}</dd></div>
           <div><dt>Last update</dt><dd>${esc(formatTime(o.updated_at))}</dd></div>
         </dl>
+        ${estimateHtml}
       </article>`;
     })
     .join("");
@@ -380,6 +405,102 @@ function renderPlannedOutages(data) {
   </table>`;
 }
 
+const CONFIDENCE_LABELS = {
+  ok: "Confident",
+  early: "Early",
+  insufficient: "Not enough cases",
+};
+
+function renderEstimates(summary, networkName) {
+  if (els.estimatesWindow) {
+    els.estimatesWindow.textContent = networkName || "";
+  }
+  if (!els.estimatesBody) {
+    return;
+  }
+  const total = Number(summary && summary.total_samples) || 0;
+  const buckets = (summary && summary.buckets) || [];
+  if (!summary || total < 3 || buckets.length === 0) {
+    const countLine =
+      summary && total < 3
+        ? `<p class="estimate-meta">${total} completed unplanned outage ${
+            total === 1 ? "record" : "records"
+          } so far.</p>`
+        : "";
+    els.estimatesBody.innerHTML =
+      `<p class="estimate-note">Not enough completed outages yet to estimate restoration.</p>${countLine}`;
+    return;
+  }
+
+  const windowInfo = summary.window || {};
+  const windowText =
+    windowInfo.from && windowInfo.to
+      ? `Based on ${total} completed unplanned outages from ${formatDateOnly(
+          windowInfo.from
+        )} to ${formatDateOnly(windowInfo.to)}.`
+      : `Based on ${total} completed unplanned outages.`;
+
+  const rowsHtml = buckets
+    .map((row) => {
+      const thin = row.confidence === "insufficient";
+      const label = CONFIDENCE_LABELS[row.confidence] || "Early";
+      const median = thin ? "Not stated" : formatDuration(row.median_minutes);
+      const range = thin
+        ? "Not stated"
+        : `${formatDuration(row.p10_minutes)} to ${formatDuration(row.p90_minutes)}`;
+      return `<tr>
+        <td>${esc(row.cause_bucket)}</td>
+        <td class="num">${esc(row.n)}</td>
+        <td class="num">${esc(median)}</td>
+        <td class="num">${esc(range)}</td>
+        <td>${esc(label)}</td>
+      </tr>`;
+    })
+    .join("");
+
+  els.estimatesBody.innerHTML = `<p class="estimate-meta">${esc(windowText)}</p>
+    <div class="table-wrap">
+      <table class="data-table estimate-table">
+        <thead>
+          <tr>
+            <th scope="col">Cause</th>
+            <th scope="col" class="num">Cases</th>
+            <th scope="col" class="num">Median</th>
+            <th scope="col" class="num">80% range</th>
+            <th scope="col">Confidence</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+    </div>
+    <p class="estimate-note">Estimate, not a promise. Distributor restoration times can move.</p>`;
+}
+
+async function loadEstimates(lookupData) {
+  const collected = (lookupData.networks || []).filter((n) => n && n.collected);
+  if (collected.length === 0) {
+    renderEstimates(null, null);
+    return;
+  }
+  const net = collected[0];
+  try {
+    const resp = await fetch(`/api/estimates?network=${encodeURIComponent(net.id)}`);
+    const payload = await resp.json();
+    if (!resp.ok) {
+      renderEstimates(null, payload.network_name || net.name);
+      return;
+    }
+    renderEstimates(payload.summary, payload.network_name || net.name);
+  } catch {
+    if (els.estimatesWindow) {
+      els.estimatesWindow.textContent = "";
+    }
+    if (els.estimatesBody) {
+      els.estimatesBody.innerHTML = `<p class="estimate-note">Estimate data is not available right now.</p>`;
+    }
+  }
+}
+
 async function runLookup(postcode, updateHash = true) {
   const cleaned = String(postcode || "").trim();
   if (!/^\d{4}$/.test(cleaned)) {
@@ -411,6 +532,7 @@ async function runLookup(postcode, updateHash = true) {
     renderActiveOutages(payload);
     renderDurationBars(payload);
     renderPlannedOutages(payload);
+    await loadEstimates(payload);
   } catch (err) {
     showFormError(`Could not reach the local outwatch server: ${err.message}`);
   }

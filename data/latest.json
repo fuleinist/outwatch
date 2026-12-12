@@ -38,7 +38,19 @@
           "updated_at": "2026-12-07T03:16:00+11:00",
           "latitude": -38.31342244985365,
           "longitude": 146.1636312208432,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227122-U",
@@ -61,7 +73,19 @@
           "updated_at": "2026-12-07T04:47:00+11:00",
           "latitude": -37.724097307030554,
           "longitude": 145.2059193301377,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227132-U",
@@ -86,7 +110,19 @@
           "updated_at": "2026-12-07T05:17:00+11:00",
           "latitude": -37.64743336202132,
           "longitude": 145.12949964891766,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227155-U",
@@ -109,7 +145,19 @@
           "updated_at": "2026-12-07T03:42:00+11:00",
           "latitude": -38.65969943827186,
           "longitude": 146.2222193436735,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227158-U",
@@ -136,7 +184,19 @@
           "updated_at": "2026-12-07T03:51:00+11:00",
           "latitude": -38.28955243170023,
           "longitude": 146.18817319440535,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227125-U",
@@ -155,7 +215,19 @@
           "updated_at": "2026-12-07T05:17:00+11:00",
           "latitude": -37.86574921317839,
           "longitude": 145.25360190541878,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227161-U",
@@ -185,7 +257,19 @@
           "updated_at": "2026-12-07T04:36:00+11:00",
           "latitude": -37.824030769352184,
           "longitude": 147.87633219208698,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-227116-U",
@@ -208,7 +292,19 @@
           "updated_at": "2026-12-07T02:06:00+11:00",
           "latitude": -38.50723495143971,
           "longitude": 145.2885014542068,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": {
+            "basis": "cause",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "confidence": "early",
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "label": "Early estimate: about 1 h 1 m",
+            "range_label": "80% of 4 completed cases: 39 m to 2 h 1 m",
+            "note": "Only 4 completed cases so far."
+          }
         },
         {
           "id": "ausnet:INCD-223538-U",
@@ -235,7 +331,8 @@
           "updated_at": "2026-11-07T09:02:00+11:00",
           "latitude": -36.861361889079156,
           "longitude": 145.2830307141265,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": null
         },
         {
           "id": "ausnet:INCD-223239-U",
@@ -258,7 +355,8 @@
           "updated_at": "2026-11-07T09:02:00+11:00",
           "latitude": -36.76035645362193,
           "longitude": 145.68952736334344,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": null
         },
         {
           "id": "ausnet:INCD-223556-U",
@@ -281,7 +379,8 @@
           "updated_at": "2026-11-08T08:47:00+11:00",
           "latitude": -38.0904623310559,
           "longitude": 145.83939330219312,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": null
         },
         {
           "id": "ausnet:INCD-222612-U",
@@ -307,7 +406,8 @@
           "updated_at": "2026-11-08T09:02:00+11:00",
           "latitude": -38.19621066495344,
           "longitude": 146.20031841704665,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": null
         },
         {
           "id": "ausnet:INCD-222567-U",
@@ -330,9 +430,42 @@
           "updated_at": "2026-11-08T09:32:00+11:00",
           "latitude": -37.96928697089685,
           "longitude": 147.07320239547275,
-          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage"
+          "source_url": "https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/combinedoutage",
+          "estimate": null
         }
-      ]
+      ],
+      "estimates": {
+        "total_samples": 4,
+        "buckets": [
+          {
+            "kind": "unplanned",
+            "cause_bucket": "unknown",
+            "n": 4,
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "confidence": "early"
+          }
+        ],
+        "aggregates": [
+          {
+            "kind": "unplanned",
+            "n": 4,
+            "median_minutes": 61,
+            "p10_minutes": 39,
+            "p90_minutes": 121,
+            "confidence": "early"
+          }
+        ],
+        "window": {
+          "from": "2026-12-07T01:33:00+11:00",
+          "to": "2026-12-07T04:15:00+11:00"
+        },
+        "sources": {
+          "feed_actual": 4,
+          "observed_close": 0
+        }
+      }
     },
     "westernpower": {
       "network_id": "westernpower",
@@ -366,7 +499,19 @@
           "updated_at": "2026-12-06T08:15:46+00:00",
           "latitude": -28.01704,
           "longitude": 114.54418,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": {
+            "basis": "network",
+            "cause_bucket": "unknown",
+            "n": 0,
+            "confidence": "insufficient",
+            "median_minutes": null,
+            "p10_minutes": null,
+            "p90_minutes": null,
+            "label": "Not enough history for an estimate",
+            "range_label": "",
+            "note": "0 completed cases so far. 3 are needed."
+          }
         },
         {
           "id": "westernpower:INCD-2209901-U",
@@ -387,7 +532,19 @@
           "updated_at": "2026-12-06T10:08:31+00:00",
           "latitude": -28.45694,
           "longitude": 114.57635,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": {
+            "basis": "network",
+            "cause_bucket": "unknown",
+            "n": 0,
+            "confidence": "insufficient",
+            "median_minutes": null,
+            "p10_minutes": null,
+            "p90_minutes": null,
+            "label": "Not enough history for an estimate",
+            "range_label": "",
+            "note": "0 completed cases so far. 3 are needed."
+          }
         },
         {
           "id": "westernpower:INCD-2209911-U",
@@ -408,7 +565,19 @@
           "updated_at": "2026-12-06T10:08:31+00:00",
           "latitude": -31.53124,
           "longitude": 116.06782,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": {
+            "basis": "network",
+            "cause_bucket": "unknown",
+            "n": 0,
+            "confidence": "insufficient",
+            "median_minutes": null,
+            "p10_minutes": null,
+            "p90_minutes": null,
+            "label": "Not enough history for an estimate",
+            "range_label": "",
+            "note": "0 completed cases so far. 3 are needed."
+          }
         },
         {
           "id": "westernpower:INCD-2210021-U",
@@ -430,7 +599,19 @@
           "updated_at": "2026-12-06T18:59:32+00:00",
           "latitude": -28.98726,
           "longitude": 114.78506,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": {
+            "basis": "network",
+            "cause_bucket": "unknown",
+            "n": 0,
+            "confidence": "insufficient",
+            "median_minutes": null,
+            "p10_minutes": null,
+            "p90_minutes": null,
+            "label": "Not enough history for an estimate",
+            "range_label": "",
+            "note": "0 completed cases so far. 3 are needed."
+          }
         },
         {
           "id": "westernpower:INCD-2210041-U",
@@ -454,7 +635,19 @@
           "updated_at": "2026-12-06T16:13:55+00:00",
           "latitude": -31.89467,
           "longitude": 115.92943,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": {
+            "basis": "network",
+            "cause_bucket": "unknown",
+            "n": 0,
+            "confidence": "insufficient",
+            "median_minutes": null,
+            "p10_minutes": null,
+            "p90_minutes": null,
+            "label": "Not enough history for an estimate",
+            "range_label": "",
+            "note": "0 completed cases so far. 3 are needed."
+          }
         },
         {
           "id": "westernpower:INCD-202884-X",
@@ -476,7 +669,8 @@
           "updated_at": "2026-12-04T16:00:13+00:00",
           "latitude": -31.99247,
           "longitude": 115.79399,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         },
         {
           "id": "westernpower:INCD-2030331-U",
@@ -499,7 +693,8 @@
           "updated_at": "2026-11-29T16:00:16+00:00",
           "latitude": -30.19808,
           "longitude": 115.1573,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         },
         {
           "id": "westernpower:INCD-203274-X",
@@ -521,7 +716,8 @@
           "updated_at": "2026-11-27T16:00:13+00:00",
           "latitude": -31.80523,
           "longitude": 116.33897,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         },
         {
           "id": "westernpower:INCD-203404-X",
@@ -542,7 +738,8 @@
           "updated_at": "2026-11-28T16:01:03+00:00",
           "latitude": -32.28156,
           "longitude": 115.97355,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         },
         {
           "id": "westernpower:INCD-203614-X",
@@ -563,7 +760,8 @@
           "updated_at": "2026-12-03T16:00:30+00:00",
           "latitude": -32.04513,
           "longitude": 115.9623,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         },
         {
           "id": "westernpower:INCD-203654-X",
@@ -584,7 +782,8 @@
           "updated_at": "2026-12-06T16:00:11+00:00",
           "latitude": -31.89434,
           "longitude": 116.13789,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         },
         {
           "id": "westernpower:INCD-203684-X",
@@ -605,9 +804,23 @@
           "updated_at": "2026-11-27T16:00:13+00:00",
           "latitude": -31.98992,
           "longitude": 115.97096,
-          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages"
+          "source_url": "https://www.westernpower.com.au/api/corp/outage/all-outages",
+          "estimate": null
         }
-      ]
+      ],
+      "estimates": {
+        "total_samples": 0,
+        "buckets": [],
+        "aggregates": [],
+        "window": {
+          "from": null,
+          "to": null
+        },
+        "sources": {
+          "feed_actual": 0,
+          "observed_close": 0
+        }
+      }
     }
   }
 }
