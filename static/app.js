@@ -38,6 +38,8 @@ const els = {
   watchEmpty: document.getElementById("watch-empty"),
   estimatesWindow: document.getElementById("estimates-window"),
   estimatesBody: document.getElementById("estimates-body"),
+  historyWindow: document.getElementById("history-window"),
+  historyBody: document.getElementById("history-body"),
   footerBuild: document.getElementById("footer-build"),
 };
 
@@ -629,6 +631,148 @@ async function loadEstimates(lookupData) {
   }
 }
 
+function renderHistory(payload) {
+  if (!els.historyBody) {
+    return;
+  }
+  const windowDays = Number(payload && payload.window_days) || 365;
+  const suburb = String((payload && payload.suburb) || "").trim();
+  if (els.historyWindow) {
+    els.historyWindow.textContent = suburb
+      ? `${suburb} · Last ${windowDays} days`
+      : `Last ${windowDays} days`;
+  }
+
+  const totals = (payload && payload.totals) || {};
+  const count = Number(totals.outages) || 0;
+  if (!payload || count === 0) {
+    const note =
+      payload && typeof payload.note === "string" && payload.note.trim()
+        ? payload.note
+        : "";
+    const fallbackLine = suburb
+      ? `No completed outages on record for ${suburb} in the last ${windowDays} days.`
+      : `No completed outages on record in the last ${windowDays} days.`;
+    const emptyLine = note || fallbackLine;
+    els.historyBody.innerHTML = `<p class="empty-note">${esc(emptyLine)}</p>`;
+    return;
+  }
+
+  const byMonth = Array.isArray(payload.by_month) ? payload.by_month : [];
+  const nonZeroMonths = byMonth.filter((m) => Number(m.count) > 0);
+  const zeroMonths = byMonth.filter((m) => Number(m.count) === 0).length;
+  const sinceDate = payload.since ? formatDateOnly(payload.since) : "archive start";
+  const zeroClause =
+    zeroMonths > 0
+      ? ` (${zeroMonths} ${zeroMonths === 1 ? "month" : "months"} with zero outages)`
+      : "";
+  const summaryLine = `${count} completed ${
+    count === 1 ? "outage" : "outages"
+  } on record since ${sinceDate}${zeroClause}.`;
+
+  const statParts = [];
+  if (totals.median_label) {
+    statParts.push(`Median ${totals.median_label}`);
+  }
+  if (totals.p10_minutes !== null && totals.p10_minutes !== undefined && totals.p90_minutes !== null && totals.p90_minutes !== undefined) {
+    statParts.push(
+      `80% range ${formatDuration(totals.p10_minutes)} to ${formatDuration(totals.p90_minutes)}`
+    );
+  }
+  if (totals.longest_minutes !== null && totals.longest_minutes !== undefined) {
+    statParts.push(`Longest ${formatDuration(totals.longest_minutes)}`);
+  }
+  const statsHtml =
+    statParts.length > 0
+      ? `<p class="estimate-meta">${esc(statParts.join(" · "))}</p>`
+      : "";
+
+  const maxCount = Math.max(...nonZeroMonths.map((m) => Number(m.count) || 0), 1);
+  const barsHtml =
+    nonZeroMonths.length > 0
+      ? `<div class="bar-list history-bars">${nonZeroMonths
+          .map((m) => {
+            const mCount = Number(m.count) || 0;
+            const ratio = Math.min(1, Math.max(0.05, mCount / maxCount));
+            const countText = mCount === 1 ? "1 outage" : `${mCount} outages`;
+            return `<div class="bar">
+              <span class="bar-label">${esc(m.month)}</span>
+              <span class="bar-track" aria-hidden="true">
+                <span class="bar-fill" style="transform: scaleX(${ratio.toFixed(3)})"></span>
+              </span>
+              <span class="bar-value">${esc(countText)}</span>
+            </div>`;
+          })
+          .join("")}</div>`
+      : "";
+
+  const byCause = Array.isArray(payload.by_cause) ? payload.by_cause : [];
+  const causeRowsHtml = byCause
+    .map((row) => {
+      const shareText = `${(Number(row.share || 0) * 100).toFixed(1)}%`;
+      const medianText = row.median_label || "Not stated";
+      return `<tr>
+        <td>${esc(row.bucket)}</td>
+        <td class="num">${esc(row.count)}</td>
+        <td class="num">${esc(shareText)}</td>
+        <td class="num">${esc(medianText)}</td>
+      </tr>`;
+    })
+    .join("");
+  const causeTableHtml =
+    byCause.length > 0
+      ? `<div class="table-wrap history-table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th scope="col">Cause</th>
+                <th scope="col" class="num">Count</th>
+                <th scope="col" class="num">Share</th>
+                <th scope="col" class="num">Median</th>
+              </tr>
+            </thead>
+            <tbody>${causeRowsHtml}</tbody>
+          </table>
+        </div>`
+      : "";
+
+  const confidenceHtml = payload.confidence_label
+    ? `<p class="history-confidence">${esc(payload.confidence_label)}</p>`
+    : "";
+  const noteHtml = payload.note
+    ? `<p class="estimate-note">${esc(payload.note)}</p>`
+    : "";
+
+  els.historyBody.innerHTML = `<p class="history-summary">${esc(
+    summaryLine
+  )}</p>${statsHtml}${barsHtml}${causeTableHtml}${confidenceHtml}${noteHtml}`;
+}
+
+async function loadHistory(postcode) {
+  if (!els.historyBody) {
+    return;
+  }
+  try {
+    const resp = await fetch(`/api/history?postcode=${encodeURIComponent(postcode)}`);
+    const payload = await resp.json();
+    if (!resp.ok) {
+      if (els.historyWindow) {
+        els.historyWindow.textContent = "";
+      }
+      els.historyBody.innerHTML = `<p class="history-error">${esc(
+        payload.error || `Suburb outage history is unavailable (HTTP ${resp.status}).`
+      )}</p>`;
+      return;
+    }
+    renderHistory(payload);
+  } catch {
+    if (els.historyWindow) {
+      els.historyWindow.textContent = "";
+    }
+    els.historyBody.innerHTML = `<p class="history-error">Suburb outage history is not available right now.</p>`;
+  }
+}
+
 async function runLookup(postcode, updateHash = true) {
   const cleaned = String(postcode || "").trim();
   if (!/^\d{4}$/.test(cleaned)) {
@@ -663,6 +807,7 @@ async function runLookup(postcode, updateHash = true) {
     currentPostcode = cleaned;
     syncWatchControls();
     await loadEstimates(payload);
+    await loadHistory(cleaned);
   } catch (err) {
     showFormError(`Could not reach the local outwatch server: ${err.message}`);
   }

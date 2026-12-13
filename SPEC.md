@@ -504,3 +504,171 @@ Behaviour:
   empty calendar with a named reason.
 - A calendar client decides when a reminder fires. A phone that is off at the trigger time
   shows the reminder later.
+
+## 15. Suburb outage history (outagepostmortem)
+
+Question: "how often does my suburb lose power, for how long, and why?"
+
+The archive already exists. `collect` writes a completed-outage row for every unplanned
+incident that the AusNet feed reports as restored (`feed_actual`). It also closes an
+episode when an outage disappears from two consecutive snapshots (`observed_close`).
+Nothing reads that table for a household decision yet.
+
+### 15.1 Scope
+
+In scope:
+
+- One summary per suburb: count, median duration, p10 and p90 duration, longest
+  duration, and the top cause bucket.
+- A cause breakdown by the six fixed buckets.
+- A month breakdown across the window, with zero-count months included.
+- A short list of the most recent completed outages.
+- A confidence label that reuses the existing thresholds.
+- One API route, one CLI command, one UI card.
+
+Out of scope:
+
+- Geocoding, radius search, or a map.
+- A prediction for the next outage.
+- Cross-network aggregation into a single "risk score".
+- Any write path. The history view is read-only.
+
+### 15.2 Module `outwatch/history.py`
+
+No third-party package. The module is pure: it takes samples, a suburb, a window and a
+reference time. It never reads the clock.
+
+```
+normalise_suburb(name: str) -> str
+suburb_history(
+    samples: list[dict],
+    *,
+    suburb: str,
+    days: int,
+    now: datetime,
+) -> dict
+```
+
+Match rule. A sample matches when any entry in its `suburbs` list equals the query
+after `normalise_suburb` on both sides. `normalise_suburb` case-folds, collapses
+internal whitespace to one space, strips the ends, and strips a trailing full stop. A
+sample with an empty `suburbs` list never matches.
+
+Window rule. A sample is in the window when its `started_at` parses to a time at or
+after `now - days`. A sample with an unparseable `started_at` is excluded and counted in
+`excluded_unparsed`. A sample with a duration outside 5 minutes to 21 days is excluded
+and counted in `excluded_duration`.
+
+### 15.3 Payload
+
+```
+{
+  "postcode": "3082",
+  "suburb": "Reservoir",
+  "networks": [{"id": "ausnet", "name": "AusNet Services", "collected": true}],
+  "window_days": 365,
+  "since": "<iso>",
+  "generated_at": "<iso>",
+  "sample_data": false,
+  "confidence": "ok",              # insufficient | early | ok
+  "confidence_label": "Typical duration from 12 completed outages",
+  "totals": {
+    "outages": 12,
+    "median_minutes": 95,
+    "p10_minutes": 30,
+    "p90_minutes": 240,
+    "longest_minutes": 420,
+    "median_label": "1 h 35 m",
+    "top_cause": "weather"
+  },
+  "by_cause": [
+    {"bucket": "weather", "count": 6, "share": 0.5, "median_minutes": 120,
+     "median_label": "2 h"}
+  ],
+  "by_month": [
+    {"month": "2026-01", "count": 2, "median_minutes": 60}
+  ],
+  "recent": [
+    {"outage_id": "ausnet:INCD-1-U", "started_at": "<iso>",
+     "duration_minutes": 90, "duration_label": "1 h 30 m",
+     "cause_bucket": "weather", "cause": "Storm", "source": "feed_actual",
+     "suburbs": ["Reservoir"]}
+  ],
+  "excluded_unparsed": 0,
+  "excluded_duration": 0,
+  "note": "<one sentence>"
+}
+```
+
+Rules:
+
+- `confidence` uses `confidence_for` from `estimate.py`. At `insufficient` the three
+  duration fields and `median_label` are null. `by_cause` still lists the buckets that
+  hold samples, with a null median.
+- `by_cause` is sorted by count descending, then by bucket name. `share` is the count
+  divided by `totals.outages`, rounded to 3 decimals. An empty cause string becomes
+  `unknown` through `bucket_cause`.
+- `by_month` holds one row per calendar month from the month of `since` to the month of
+  `now`, ascending. A month with no sample carries `count: 0` and a null median.
+- `recent` holds at most 5 completed outages, newest start first.
+- `note` is a plain sentence that names the suburb and the window, and states the
+  archive start when the first sample is later than `since`.
+
+### 15.4 API
+
+`GET /api/history?postcode=3082[&suburb=Reservoir][&days=365][&network=ausnet]`
+
+- `postcode` is required and must be four digits. Otherwise 400.
+- `days` defaults to 365. A value of 0 or below, or a non-integer, returns 400. A value
+  above 1825 is clamped to 1825.
+- `suburb` defaults to the first suburb that `lookup_postcode` resolves for the postcode.
+  When nothing resolves, the response is 200 with zero totals and a note that names the
+  missing mapping. It never returns a fabricated suburb.
+- `network` is optional. When it is present and is not a collected network, the response
+  is 200 with zero totals and the reason `not collected`. An unknown id returns 400.
+- `sample_data` mirrors the server fixture flag.
+- The handler reads SQLite through the existing store. It makes no network call.
+
+### 15.5 CLI
+
+`py -3 -m outwatch history --postcode 3082 [--suburb Reservoir] [--days 365] [--json] [--db PATH]`
+
+- The text report prints one line per fact: suburb, window, sample count, confidence,
+  median, p10 to p90, longest, and one line per cause bucket.
+- `--json` prints the API payload.
+- Exit 0 on success. Exit 1 when the postcode is invalid or the mapping is missing.
+
+### 15.6 UI
+
+Tier B stays. One new supporting card after "Restoration estimates":
+
+- Heading `Suburb outage history`, with the window in the corner.
+- A summary line: `<n> completed outages on record since <date>`.
+- A month bar list. One bar per month with a count above zero, with the count and the
+  month printed as text at the end of the bar. No bar is drawn for a zero month, but the
+  zero months appear in the printed summary sentence.
+- A cause table: bucket, count, share and median. A text fallback for the bars.
+- The confidence label and the note.
+- Empty state: `No completed outages on record for <suburb> in the last <n> days.` It
+  must not draw a chart.
+
+The card loads with the lookup. A failed history call leaves the rest of the page usable
+and shows one inline error line.
+
+### 15.7 Acceptance criteria
+
+1. `py -3 -m unittest discover -s tests -v` passes, with at least 14 new tests.
+2. `suburb_history` is pure: the same inputs return the same payload twice.
+3. A sample with an empty `suburbs` list never matches.
+4. Case and whitespace variants match. `Reservoir`, `reservoir` and ` RESERVOIR ` are
+   one suburb.
+5. Each confidence band is asserted: 2 samples, 5 samples and 9 samples.
+6. `by_month` includes a zero month between two non-zero months.
+7. `GET /api/history?postcode=3082` returns 200 and the payload keys above.
+8. `GET /api/history?postcode=12` returns 400. `days=0` returns 400. `days=9999`
+   clamps to 1825.
+9. A not-collected postcode returns 200 with zero totals and a named reason.
+10. `py -3 -m outwatch history --postcode 3082` exits 0 and prints the summary.
+11. The UI shows the card, the confidence label and the empty state. No console error.
+12. No horizontal overflow at 390 px. The visual gate passes at tier B.
+13. No fabricated outage and no placeholder suburb.
