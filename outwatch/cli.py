@@ -1,10 +1,11 @@
-"""Command-line interface for outwatch collect and serve commands."""
+"""Command-line interface for outwatch collect, serve, watch, digest, calendar."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import sqlite3
 import sys
 import time
 from datetime import datetime, timezone
@@ -14,7 +15,13 @@ from typing import Any, Sequence
 from outwatch import __version__
 from outwatch.adapters import AusNetAdapter, NetworkAdapter, default_adapters
 from outwatch.normalize import ensure_aware, parse_iso_offset_time, to_iso
-from outwatch.server import ServerContext, create_server
+from outwatch.postcodes import is_valid_postcode
+from outwatch.server import (
+    ServerContext,
+    build_calendar_payload,
+    create_server,
+    planned_outages_for_postcode,
+)
 from outwatch.store import DEFAULT_DB_PATH, DEFAULT_LATEST_PATH, OutageStore
 
 
@@ -123,6 +130,150 @@ def run_collect(
     return 0 if successes > 0 else 1
 
 
+def _format_count(count: int) -> str:
+    return f"{count} event" if count == 1 else f"{count} events"
+
+
+def run_calendar(
+    store: OutageStore,
+    postcode: str,
+    out_path: Path | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Write an iCalendar feed for one postcode and report the event count."""
+    if not is_valid_postcode(postcode):
+        print(
+            "Postcode must be exactly four digits (e.g. 3082).",
+            file=sys.stderr,
+        )
+        return 2
+    ref_now = ensure_aware(now)
+    ctx = ServerContext(store=store, now_fn=lambda: ref_now)
+    try:
+        result = build_calendar_payload(ctx, postcode=postcode)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    body = result["body"]
+    count = result["event_count"]
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(body)
+        print(f"Wrote {_format_count(count)} to {out_path}")
+    else:
+        print(_format_count(count), file=sys.stderr)
+        sys.stdout.write(body)
+    return 0
+
+
+def run_watch_add(store: OutageStore, postcode: str, label: str) -> int:
+    """Save a watch on a postcode and print the stored row."""
+    if not is_valid_postcode(postcode):
+        print(
+            "Postcode must be exactly four digits (e.g. 3082).",
+            file=sys.stderr,
+        )
+        return 2
+    label = label.strip()
+    try:
+        watch = store.add_watch(postcode, label)
+    except sqlite3.IntegrityError:
+        name = f"{postcode} {label}".strip()
+        print(f"Already watching {name}.", file=sys.stderr)
+        return 1
+    name = f"{watch['postcode']} {watch['label']}".strip()
+    print(f"Added watch {watch['id']}: {name}")
+    return 0
+
+
+def run_watch_list(store: OutageStore) -> int:
+    """Print one line per saved watch."""
+    watches = store.list_watches()
+    if not watches:
+        print("No watches yet.")
+        return 0
+    for watch in watches:
+        name = f"{watch['postcode']} {watch['label']}".strip()
+        checked = watch["last_checked_at"] or "never"
+        print(
+            f"{watch['id']}: {name} | last checked {checked}"
+            f" | {watch['last_event_count']} events"
+        )
+    return 0
+
+
+def run_watch_remove(store: OutageStore, watch_id: int) -> int:
+    """Delete a saved watch by id."""
+    if store.delete_watch(watch_id):
+        print(f"Removed watch {watch_id}.")
+        return 0
+    print(f"No watch with id {watch_id}.", file=sys.stderr)
+    return 1
+
+
+def _digest_line(watch: dict[str, Any], planned: dict[str, Any]) -> str:
+    """Build the one-line digest entry for a saved watch."""
+    label = str(watch.get("label") or "").strip()
+    name = f"{watch['postcode']} {label}".strip()
+    items = planned.get("outages") or []
+    previous = int(watch.get("last_event_count") or 0)
+    new_count = max(0, len(items) - previous)
+    if not items:
+        return (
+            f"{name}: no planned interruptions in the next 14 days,"
+            f" {new_count} new since last check"
+        )
+    first = items[0]
+    start = str(first.get("started_at") or "unknown start")
+    suburbs = [
+        str(item).strip()
+        for item in (first.get("suburbs") or [])
+        if str(item).strip()
+    ]
+    where = suburbs[0] if suburbs else "your area"
+    count = len(items)
+    plural = "s" if count != 1 else ""
+    return (
+        f"{name}: {count} planned interruption{plural},"
+        f" next {start} in {where}, {new_count} new since last check"
+    )
+
+
+def run_digest(
+    store: OutageStore,
+    out_path: Path | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Print one digest line per watch and refresh its check stamps."""
+    watches = store.list_watches()
+    if not watches:
+        print(
+            "No watches yet. Add one with:"
+            " py -3 -m outwatch watch add --postcode 3666 [--label Home]",
+            file=sys.stderr,
+        )
+        return 1
+    ref_now = ensure_aware(now)
+    ctx = ServerContext(store=store, now_fn=lambda: ref_now)
+    lines: list[str] = []
+    for watch in watches:
+        planned = planned_outages_for_postcode(ctx, watch["postcode"])
+        lines.append(_digest_line(watch, planned))
+        store.record_watch_check(
+            watch["id"], len(planned["outages"]), now=ref_now
+        )
+    text = "\n".join(lines) + "\n"
+    if out_path is not None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        print(f"Wrote digest for {len(watches)} watches to {out_path}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -194,11 +345,140 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Mark served data as sample data in API responses and UI.",
     )
+
+    calendar_cmd = sub.add_parser(
+        "calendar",
+        help="Write an RFC 5545 feed of planned interruptions for a postcode.",
+    )
+    calendar_cmd.add_argument(
+        "--postcode",
+        type=str,
+        required=True,
+        help="Four-digit postcode to export.",
+    )
+    calendar_cmd.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Write the feed to this path instead of stdout.",
+    )
+    calendar_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
+    calendar_cmd.add_argument(
+        "--latest",
+        type=Path,
+        default=DEFAULT_LATEST_PATH,
+        help="Fallback latest.json path (default: data/latest.json).",
+    )
+    calendar_cmd.add_argument(
+        "--now",
+        type=str,
+        default=None,
+        help="Optional ISO 8601 timestamp override for deterministic output.",
+    )
+
+    watch_cmd = sub.add_parser("watch", help="Manage saved postcode watches.")
+    watch_sub = watch_cmd.add_subparsers(dest="watch_command", required=True)
+
+    watch_add_cmd = watch_sub.add_parser("add", help="Save a watch on a postcode.")
+    watch_add_cmd.add_argument(
+        "--postcode",
+        type=str,
+        required=True,
+        help="Four-digit postcode to watch.",
+    )
+    watch_add_cmd.add_argument(
+        "--label",
+        type=str,
+        default="",
+        help="Optional friendly label, for example Home.",
+    )
+    watch_add_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
+    watch_add_cmd.add_argument(
+        "--latest",
+        type=Path,
+        default=DEFAULT_LATEST_PATH,
+        help="Fallback latest.json path (default: data/latest.json).",
+    )
+
+    watch_list_cmd = watch_sub.add_parser("list", help="List saved watches.")
+    watch_list_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
+    watch_list_cmd.add_argument(
+        "--latest",
+        type=Path,
+        default=DEFAULT_LATEST_PATH,
+        help="Fallback latest.json path (default: data/latest.json).",
+    )
+
+    watch_remove_cmd = watch_sub.add_parser(
+        "remove", help="Delete a saved watch by id."
+    )
+    watch_remove_cmd.add_argument(
+        "--id",
+        type=int,
+        required=True,
+        help="Id of the watch to delete.",
+    )
+    watch_remove_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
+    watch_remove_cmd.add_argument(
+        "--latest",
+        type=Path,
+        default=DEFAULT_LATEST_PATH,
+        help="Fallback latest.json path (default: data/latest.json).",
+    )
+
+    digest_cmd = sub.add_parser(
+        "digest",
+        help="Print one text digest line per saved watch.",
+    )
+    digest_cmd.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="Write the digest to this path as well as stdout.",
+    )
+    digest_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
+    digest_cmd.add_argument(
+        "--latest",
+        type=Path,
+        default=DEFAULT_LATEST_PATH,
+        help="Fallback latest.json path (default: data/latest.json).",
+    )
+    digest_cmd.add_argument(
+        "--now",
+        type=str,
+        default=None,
+        help="Optional ISO 8601 timestamp override for deterministic output.",
+    )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse CLI arguments and dispatch collect or serve."""
+    """Parse CLI arguments and dispatch the selected command."""
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -232,5 +512,33 @@ def main(argv: Sequence[str] | None = None) -> int:
         finally:
             server.server_close()
         return 0
+
+    if args.command == "calendar":
+        now_dt = parse_iso_offset_time(args.now) if args.now else None
+        if args.now and now_dt is None:
+            print(f"Invalid --now timestamp: {args.now}", file=sys.stderr)
+            return 2
+        store = OutageStore(db_path=args.db, latest_path=args.latest)
+        return run_calendar(
+            store, args.postcode, out_path=args.out, now=now_dt
+        )
+
+    if args.command == "watch":
+        store = OutageStore(db_path=args.db, latest_path=args.latest)
+        if args.watch_command == "add":
+            return run_watch_add(store, args.postcode, args.label)
+        if args.watch_command == "list":
+            return run_watch_list(store)
+        if args.watch_command == "remove":
+            return run_watch_remove(store, args.id)
+        return 2
+
+    if args.command == "digest":
+        now_dt = parse_iso_offset_time(args.now) if args.now else None
+        if args.now and now_dt is None:
+            print(f"Invalid --now timestamp: {args.now}", file=sys.stderr)
+            return 2
+        store = OutageStore(db_path=args.db, latest_path=args.latest)
+        return run_digest(store, out_path=args.out, now=now_dt)
 
     return 2

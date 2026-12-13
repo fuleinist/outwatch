@@ -1,10 +1,10 @@
 {
-  "url": "http://127.0.0.1:8799/#p=3082",
+  "url": "http://127.0.0.1:8791",
   "tier": "B",
   "title": "outwatch · Australian power outage feed",
-  "repo": "G:\\dev\\clawd\\outwatch",
-  "gitSha": "a4812bd1aab73ff047b8678bc1e76ea31cb92ec9",
-  "capturedAt": "2026-12-08T23:43:50.231Z",
+  "repo": "G:\\dev\\projects\\outwatch",
+  "gitSha": "82df467960362c027576b72445387a9f486cb082",
+  "capturedAt": "2026-12-13T20:51:34.509Z",
   "viewports": [
     "1440x900",
     "390x844"
@@ -14,15 +14,11 @@
   "screenshots": [
     {
       "file": "docs/screenshots/hero-desktop.png",
-      "bytes": 61023
+      "bytes": 225244
     },
     {
       "file": "docs/screenshots/hero-mobile.png",
-      "bytes": 33004
-    },
-    {
-      "file": "docs/screenshots/not-covered.png",
-      "bytes": 59298
+      "bytes": 193376
     }
   ],
   "results": {
@@ -31,9 +27,10 @@
     "failedRequests": [],
     "overflow": false,
     "mobile": {
+      "available": true,
+      "status": 200,
       "overflow": false,
-      "kb": 7,
-      "scrollHeight": 6889
+      "kb": 189
     },
     "focus": {
       "sampled": 6,
@@ -48,7 +45,7 @@
         },
         {
           "tag": "INPUT",
-          "text": "3082",
+          "text": "",
           "outlineStyle": "solid",
           "outlineWidth": "2px",
           "boxShadow": "none"
@@ -88,16 +85,22 @@
       "matches": true,
       "infinite": 0
     },
+    "scene": {
+      "canvasCount": 0,
+      "fallbackExists": false,
+      "fallbackVisible": false,
+      "stats": null
+    },
     "bundleKb": {
       "uncompressed": {
-        "js": 15.4,
-        "css": 13.2,
-        "total": 28.6
+        "js": 24,
+        "css": 16,
+        "total": 40
       },
       "gzip": {
-        "jsKb": 4.5,
+        "jsKb": 6,
         "cssKb": 3,
-        "totalKb": 7.5
+        "totalKb": 10
       }
     }
   }

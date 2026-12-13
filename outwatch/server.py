@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import mimetypes
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from http import HTTPStatus
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from outwatch import __version__
+from outwatch import __version__, ics
 from outwatch.estimate import build_summary, estimate_for_outage
 from outwatch.networks import collected_networks, get_network, list_networks
 from outwatch.normalize import ensure_aware, to_iso
@@ -302,6 +303,217 @@ def build_estimates_payload(ctx: ServerContext, network_id: str) -> dict[str, An
     }
 
 
+def _parse_started_at(rec: dict[str, Any]) -> datetime | None:
+    """Parse a stored outage start timestamp; naive values are treated as UTC."""
+    raw = rec.get("started_at")
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def planned_outages_for_postcode(
+    ctx: ServerContext, postcode: str
+) -> dict[str, Any]:
+    """Return planned interruptions matching a postcode, for watch and calendar.
+
+    A planned record enters the list only when it matches the postcode:
+    its postcodes contain the postcode, or it publishes no postcodes and
+    one of its suburbs equals one of the postcode's resolved suburbs under
+    casefold(). The lookup list may show the whole network; this never does.
+    """
+    lookup = build_lookup_payload(ctx, postcode)
+    ref_now = ensure_aware(ctx.now_fn())
+    resolved_suburbs = {
+        str(item).strip().casefold()
+        for item in lookup["suburbs"]
+        if str(item).strip()
+    }
+    keyed: list[tuple[datetime, dict[str, Any]]] = []
+    geo_missing: list[str] = []
+    unaddressable: list[str] = []
+    for rec in lookup["outages"]:
+        if rec.get("kind") != "planned":
+            continue
+        rec_postcodes = [
+            str(item).strip() for item in (rec.get("postcodes") or [])
+        ]
+        rec_suburbs = [
+            str(item).strip().casefold()
+            for item in (rec.get("suburbs") or [])
+            if str(item).strip()
+        ]
+        if postcode in rec_postcodes:
+            matches = True
+        elif not rec_postcodes:
+            matches = bool(resolved_suburbs & set(rec_suburbs))
+        else:
+            matches = False
+        if not matches:
+            network_name = str(rec.get("network_name") or "")
+            if not rec_postcodes and not rec_suburbs:
+                geo_missing.append(network_name)
+            elif not rec_postcodes and not resolved_suburbs:
+                unaddressable.append(network_name)
+            continue
+        start = _parse_started_at(rec)
+        if start is None or start < ref_now:
+            continue
+        keyed.append((start, rec))
+    keyed.sort(key=lambda item: item[0])
+    planned = [rec for _start, rec in keyed]
+
+    checkable = any(bool(n.get("collected")) for n in lookup["networks"])
+    if planned:
+        note = ""
+    elif geo_missing:
+        names = ", ".join(
+            sorted({name for name in geo_missing if name.strip()})
+        )
+        note = (
+            f"{names} does not publish a suburb or postcode per outage,"
+            " so no planned interruption can be matched to this address."
+        )
+    elif unaddressable:
+        names = ", ".join(sorted({n for n in unaddressable if n.strip()}))
+        note = (
+            f"{names} publishes a suburb per outage but no postcode,"
+            " so no planned interruption can be matched to this address."
+        )
+    elif not checkable:
+        names = ", ".join(
+            str(n.get("name"))
+            for n in lookup["networks"]
+            if not n.get("collected")
+        )
+        if names:
+            note = (
+                f"This postcode is on {names},"
+                " and outwatch does not collect it yet."
+            )
+        else:
+            note = (
+                "This postcode is outside known Australian residential"
+                " ranges."
+            )
+    else:
+        note = (
+            "No planned interruptions are published for this postcode"
+            " in the next 14 days."
+        )
+    return {
+        "postcode": lookup["postcode"],
+        "state": lookup["state"],
+        "status": lookup["status"],
+        "checkable": checkable,
+        "suburbs": lookup["suburbs"],
+        "networks": lookup["networks"],
+        "warnings": lookup["warnings"],
+        "outages": planned,
+        "note": note,
+        "sample_data": lookup["sample_data"],
+    }
+
+
+def _planned_entry(planned: dict[str, Any]) -> dict[str, Any]:
+    """Summarise planned outages for a watch listing."""
+    items = planned["outages"]
+    next_start_at: str | None = None
+    next_summary: str | None = None
+    if items:
+        start = _parse_started_at(items[0])
+        next_start_at = to_iso(start) if start is not None else None
+        next_summary = ics.summary_text(items[0])
+    return {
+        "count": len(items),
+        "next_start_at": next_start_at,
+        "next_summary": next_summary,
+    }
+
+
+def build_watch_list_payload(ctx: ServerContext) -> dict[str, Any]:
+    """Return every saved watch plus its current planned-outage summary."""
+    now = ensure_aware(ctx.now_fn())
+    watches: list[dict[str, Any]] = []
+    for watch in ctx.store.list_watches():
+        entry = dict(watch)
+        entry["planned"] = _planned_entry(
+            planned_outages_for_postcode(ctx, watch["postcode"])
+        )
+        watches.append(entry)
+    return {
+        "watches": watches,
+        "now": to_iso(now),
+        "sample_data": ctx.is_sample_data(),
+    }
+
+
+def build_watch_create_payload(
+    ctx: ServerContext, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate a POST /api/watch body and store the new watch."""
+    if not isinstance(payload, dict):
+        raise ValueError("Body must be a JSON object")
+    if "postcode" not in payload:
+        raise KeyError("postcode")
+    postcode = str(payload.get("postcode") or "").strip()
+    label = str(payload.get("label") or "").strip()[:60]
+    if not is_valid_postcode(postcode):
+        raise ValueError("Postcode must be exactly four digits (e.g. 3082).")
+    watch = ctx.store.add_watch(postcode, label)
+    result = dict(watch)
+    result["planned"] = _planned_entry(
+        planned_outages_for_postcode(ctx, postcode)
+    )
+    return result
+
+
+def build_calendar_payload(
+    ctx: ServerContext,
+    postcode: str | None = None,
+    watch_id: int | None = None,
+) -> dict[str, Any]:
+    """Build the iCalendar feed payload for a postcode or saved watch."""
+    label = ""
+    if postcode is None:
+        if watch_id is None:
+            raise ValueError("Provide postcode or watch")
+        watch = ctx.store.get_watch(int(watch_id))
+        if watch is None:
+            raise KeyError(str(watch_id))
+        postcode = watch["postcode"]
+        label = watch["label"]
+    postcode = str(postcode).strip()
+    if not is_valid_postcode(postcode):
+        raise ValueError("Postcode must be exactly four digits (e.g. 3082).")
+    now = ensure_aware(ctx.now_fn())
+    planned = planned_outages_for_postcode(ctx, postcode)
+    name = f"outwatch planned interruptions - {label or postcode}"
+    if not planned["checkable"]:
+        name = f"{name} (network not collected)"
+    result = ics.build_calendar(
+        outages=planned["outages"],
+        calendar_name=name,
+        now=now,
+        note=planned["note"],
+        postcode=postcode,
+        state=planned["state"],
+    )
+    result["note"] = planned["note"]
+    result["postcode"] = postcode
+    return result
+
+
 class OutwatchHTTPServer(ThreadingHTTPServer):
     """ThreadingHTTPServer carrying an Outwatch ServerContext."""
 
@@ -349,6 +561,14 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/snapshots":
                 self._handle_snapshots(params)
+                return
+            if path == "/api/watch":
+                self._send_json(
+                    HTTPStatus.OK, build_watch_list_payload(self.server.context)
+                )
+                return
+            if path == "/api/calendar":
+                self._handle_calendar(params)
                 return
             if path.startswith("/api/"):
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "Unknown API endpoint"})
@@ -419,6 +639,113 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
             return
         snaps = self.server.context.store.list_snapshots(net_id, limit=limit)
         self._send_json(HTTPStatus.OK, {"network": net_id, "snapshots": snaps})
+
+    def _handle_calendar(self, params: dict[str, list[str]]) -> None:
+        raw_watch = (params.get("watch") or [""])[0].strip()
+        raw_pc = (params.get("postcode") or [""])[0].strip()
+        if not raw_watch and not raw_pc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "Provide postcode or watch"}
+            )
+            return
+        watch_id: int | None = None
+        if raw_watch:
+            try:
+                watch_id = int(raw_watch)
+            except ValueError:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST, {"error": "watch must be an integer"}
+                )
+                return
+        try:
+            result = build_calendar_payload(
+                self.server.context, postcode=raw_pc or None, watch_id=watch_id
+            )
+        except KeyError:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Watch not found"})
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        self._send_calendar(result["body"], result["filename"])
+
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/watch":
+            self._send_json(
+                HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed"}
+            )
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw_body = self.rfile.read(length) if length > 0 else b""
+            try:
+                payload = json.loads(raw_body.decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                raise ValueError("Body must be a JSON object") from None
+            result = build_watch_create_payload(self.server.context, payload)
+        except sqlite3.IntegrityError:
+            self._send_json(
+                HTTPStatus.CONFLICT,
+                {"error": "That postcode and label are already watched."},
+            )
+            return
+        except KeyError:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "postcode is required"}
+            )
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        except Exception as exc:  # pragma: no cover - defensive 500 handler
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"error": f"Internal server error: {exc}"},
+            )
+            return
+        self._send_json(HTTPStatus.CREATED, result)
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path != "/api/watch":
+            self._send_json(
+                HTTPStatus.METHOD_NOT_ALLOWED, {"error": "Method not allowed"}
+            )
+            return
+        params = parse_qs(parsed.query)
+        raw_id = (params.get("id") or [""])[0].strip()
+        try:
+            watch_id = int(raw_id)
+        except ValueError:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST, {"error": "id must be an integer"}
+            )
+            return
+        try:
+            deleted = self.server.context.store.delete_watch(watch_id)
+        except Exception as exc:  # pragma: no cover - defensive 500 handler
+            self._send_json(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                {"error": f"Internal server error: {exc}"},
+            )
+            return
+        if not deleted:
+            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Watch not found"})
+            return
+        self._send_json(HTTPStatus.OK, {"deleted": True, "id": watch_id})
+
+    def _send_calendar(self, body: str, filename: str) -> None:
+        encoded = body.encode("utf-8")
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/calendar; charset=utf-8")
+        self.send_header("Content-Length", str(len(encoded)))
+        self.send_header(
+            "Content-Disposition", f'attachment; filename="{filename}"'
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(encoded)
 
     def _serve_static(self, url_path: str) -> None:
         rel = "index.html" if url_path in {"", "/"} else url_path.lstrip("/")
