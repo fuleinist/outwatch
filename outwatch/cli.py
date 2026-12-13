@@ -1,4 +1,4 @@
-"""Command-line interface for outwatch collect, serve, watch, digest, calendar."""
+"""Command-line interface for outwatch collect, serve, history, watch, digest, calendar."""
 
 from __future__ import annotations
 
@@ -14,11 +14,13 @@ from typing import Any, Sequence
 
 from outwatch import __version__
 from outwatch.adapters import AusNetAdapter, NetworkAdapter, default_adapters
+from outwatch.estimate import format_duration
 from outwatch.normalize import ensure_aware, parse_iso_offset_time, to_iso
 from outwatch.postcodes import is_valid_postcode
 from outwatch.server import (
     ServerContext,
     build_calendar_payload,
+    build_history_payload,
     create_server,
     planned_outages_for_postcode,
 )
@@ -274,6 +276,90 @@ def run_digest(
     return 0
 
 
+def run_history(
+    store: OutageStore,
+    postcode: str,
+    suburb: str | None = None,
+    days: int | str | None = None,
+    as_json: bool = False,
+    *,
+    now: datetime | None = None,
+    stream: Any = None,
+) -> int:
+    """Print completed outage history for one suburb as plain text or JSON."""
+    out_stream = stream if stream is not None else sys.stdout
+    cleaned_pc = str(postcode or "").strip()
+    if not is_valid_postcode(cleaned_pc):
+        print(
+            "Postcode must be exactly four digits (e.g. 3082).",
+            file=sys.stderr,
+        )
+        return 1
+
+    ref_now = ensure_aware(now)
+    ctx = ServerContext(store=store, now_fn=lambda: ref_now)
+    try:
+        payload = build_history_payload(
+            ctx,
+            postcode=cleaned_pc,
+            suburb=suburb,
+            days=days,
+            network_id=None,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if not payload["suburb"]:
+        print(payload["note"], file=sys.stderr)
+        return 1
+
+    if as_json:
+        print(
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            file=out_stream,
+        )
+        return 0
+
+    totals = payload["totals"]
+    since_date = str(payload["since"] or "")[:10]
+    count = int(totals["outages"])
+    median_text = totals["median_label"] or "Not enough data"
+    if totals["p10_minutes"] is not None and totals["p90_minutes"] is not None:
+        range_text = (
+            f"{format_duration(totals['p10_minutes'])} to "
+            f"{format_duration(totals['p90_minutes'])}"
+        )
+    else:
+        range_text = "Not enough data"
+    longest_text = (
+        format_duration(totals["longest_minutes"])
+        if totals["longest_minutes"] is not None
+        else "None"
+    )
+
+    lines = [
+        f"Suburb: {payload['suburb']} ({payload['postcode']})",
+        f"Window: last {payload['window_days']} days (since {since_date})",
+        f"Completed unplanned outages: {count}",
+        f"Confidence: {payload['confidence']} ({payload['confidence_label']})",
+        f"Median: {median_text}",
+        f"p10 to p90: {range_text}",
+        f"Longest: {longest_text}",
+    ]
+    for row in payload["by_cause"]:
+        pct = row["share"] * 100.0
+        row_median = row["median_label"] or "Not enough data"
+        lines.append(
+            f"Cause {row['bucket']}: {row['count']} ({pct:.1f}%), "
+            f"median {row_median}"
+        )
+    if payload.get("note"):
+        lines.append(f"Note: {payload['note']}")
+    print("\n".join(lines), file=out_stream)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -474,6 +560,41 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional ISO 8601 timestamp override for deterministic output.",
     )
+
+    history_cmd = sub.add_parser(
+        "history",
+        help="Show completed unplanned outage history for a postcode or suburb.",
+    )
+    history_cmd.add_argument(
+        "--postcode",
+        type=str,
+        required=True,
+        help="Four-digit Australian postcode.",
+    )
+    history_cmd.add_argument(
+        "--suburb",
+        type=str,
+        default=None,
+        help="Optional suburb name (defaults to the postcode's first mapped suburb).",
+    )
+    history_cmd.add_argument(
+        "--days",
+        type=str,
+        default=None,
+        help="Lookback window in days (default: 365, max: 1825).",
+    )
+    history_cmd.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Print the history JSON payload instead of plain text.",
+    )
+    history_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
     return parser
 
 
@@ -540,5 +661,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         store = OutageStore(db_path=args.db, latest_path=args.latest)
         return run_digest(store, out_path=args.out, now=now_dt)
+
+    if args.command == "history":
+        store = OutageStore(db_path=args.db)
+        return run_history(
+            store,
+            args.postcode,
+            args.suburb,
+            args.days,
+            bool(args.as_json),
+        )
 
     return 2

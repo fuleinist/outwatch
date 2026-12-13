@@ -3,8 +3,8 @@
   "tier": "B",
   "title": "outwatch · Australian power outage feed",
   "repo": "G:\\dev\\projects\\outwatch",
-  "gitSha": "82df467960362c027576b72445387a9f486cb082",
-  "capturedAt": "2026-12-13T20:51:34.509Z",
+  "gitSha": "13b4c057f12406cd1fc7568551b8fbc3382ab35c",
+  "capturedAt": "2026-12-13T22:13:51.003Z",
   "viewports": [
     "1440x900",
     "390x844"
@@ -14,11 +14,11 @@
   "screenshots": [
     {
       "file": "docs/screenshots/hero-desktop.png",
-      "bytes": 225244
+      "bytes": 229680
     },
     {
       "file": "docs/screenshots/hero-mobile.png",
-      "bytes": 193376
+      "bytes": 196325
     }
   ],
   "results": {
@@ -30,7 +30,7 @@
       "available": true,
       "status": 200,
       "overflow": false,
-      "kb": 189
+      "kb": 192
     },
     "focus": {
       "sampled": 6,
@@ -93,14 +93,14 @@
     },
     "bundleKb": {
       "uncompressed": {
-        "js": 24,
+        "js": 29,
         "css": 16,
-        "total": 40
+        "total": 45
       },
       "gzip": {
-        "jsKb": 6,
+        "jsKb": 7,
         "cssKb": 3,
-        "totalKb": 10
+        "totalKb": 11
       }
     }
   }

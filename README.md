@@ -28,6 +28,7 @@ Australian electricity outage maps are split across more than a dozen regional d
 - **Dark control-room layout**: oversized postcode field and an answer-first verdict above the fold at 390 px, a hairline data ledger instead of card grids, text labels on every state, `localStorage` memory, and `#p=3082` deep links.
 - **Restoration estimates**: per-outage median and 80% range from completed outage history, with the sample size shown; fewer than 3 completed cases shows a labelled refusal instead of a number.
 - **Planned interruption watches**: save a postcode as a watch and export an RFC 5545 calendar feed where each planned interruption is one event with two reminders, 48 hours and 1 hour before it starts, plus a text digest and a watched-address list in the UI.
+- **Suburb outage history**: per-suburb completed outage count, median and 80% duration range, cause breakdown, monthly trend, and recent incidents from the local archive via CLI (`outwatch history`), JSON API (`/api/history`), and UI.
 
 ## Quick start
 
@@ -68,6 +69,15 @@ py -3 -m unittest discover -s tests -v
 ### Honest uncollected state (2000 NSW, multi-network warning)
 
 ![Not covered state for NSW postcode 2000 with data freshness card](docs/screenshots/not-covered.png)
+
+### Suburb outage history (new archive, honest empty state)
+
+The archive starts when collection starts. Until completed outages accumulate, the card
+names the suburb and the archive start instead of drawing a chart.
+
+![Suburb outage history card for postcode 3082 in the empty archive state](docs/screenshots/history-desktop.png)
+
+![Suburb outage history card at 390 px](docs/screenshots/history-mobile.png)
 
 Visual gate: pass, tier B, no console errors, no failed requests, no horizontal overflow at 1440x900 or 390x844. See [docs/screenshots/manifest.json](docs/screenshots/manifest.json).
 
@@ -125,6 +135,7 @@ The same data is served over HTTP. `GET`, `POST`, and `DELETE /api/watch` manage
 - NSW and QLD postcodes are shared by multiple distributors; `outwatch` returns the state, candidate network names, and a split-unavailable warning rather than guessing.
 - Feeds report suburb or incident-level outages rather than individual street addresses or smart-meter status.
 - Restoration estimates use completed AusNet incidents and episodes outwatch observed closing; fewer than 3 cases shows no number, only the sample count.
+- Suburb outage history covers only completed unplanned outages stored in the local archive (up to a 1,825-day window) and begins from when collection started.
 - No push alerts, email notifications, street polygons, user accounts, or promised restoration times.
 
 ## License

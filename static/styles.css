@@ -775,6 +775,46 @@ a:hover {
   overflow-wrap: anywhere;
 }
 
+/* Suburb outage history */
+
+.history-summary {
+  margin: 0;
+  max-width: 64ch;
+  font-size: var(--fs-2);
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.history-bars {
+  margin-top: 16px;
+}
+
+@media (min-width: 560px) {
+  .history-bars .bar {
+    grid-template-columns: minmax(84px, 0.55fr) minmax(0, 1.6fr) minmax(76px, auto);
+  }
+}
+
+.history-table-wrap {
+  margin-top: 16px;
+}
+
+.history-confidence {
+  margin: 14px 0 0;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.history-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--out);
+  background: rgba(255, 138, 91, 0.08);
+  color: #ffc3ab;
+  font-size: var(--fs-3);
+}
+
 .net-note {
   display: block;
   max-width: 30ch;

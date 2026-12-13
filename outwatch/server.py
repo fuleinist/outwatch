@@ -16,6 +16,11 @@ from urllib.parse import parse_qs, urlparse
 
 from outwatch import __version__, ics
 from outwatch.estimate import build_summary, estimate_for_outage
+from outwatch.history import (
+    DEFAULT_HISTORY_DAYS,
+    parse_history_days,
+    suburb_history,
+)
 from outwatch.networks import collected_networks, get_network, list_networks
 from outwatch.normalize import ensure_aware, to_iso
 from outwatch.postcodes import is_valid_postcode, resolve_postcode
@@ -303,6 +308,118 @@ def build_estimates_payload(ctx: ServerContext, network_id: str) -> dict[str, An
     }
 
 
+def build_history_payload(
+    ctx: ServerContext,
+    postcode: str,
+    suburb: str | None = None,
+    days: int | str | None = DEFAULT_HISTORY_DAYS,
+    network_id: str | None = None,
+) -> dict[str, Any]:
+    """Build JSON response for GET /api/history.
+
+    Raises ValueError for an invalid postcode or days value, and KeyError for
+    an unknown network id so the HTTP handler can answer 400.
+    """
+    cleaned_pc = str(postcode or "").strip()
+    if not is_valid_postcode(cleaned_pc):
+        raise ValueError("Postcode must be exactly four digits (e.g. 3082).")
+
+    window_days = parse_history_days(days)
+
+    cleaned_net = str(network_id or "").strip().lower() or None
+    explicit_net = None
+    if cleaned_net is not None:
+        explicit_net = get_network(cleaned_net)
+        if explicit_net is None:
+            raise KeyError(cleaned_net)
+
+    now = ensure_aware(ctx.now_fn())
+    res = resolve_postcode(cleaned_pc, ctx.store)
+
+    if explicit_net is not None:
+        target_nets = [explicit_net]
+    else:
+        target_nets = [
+            net
+            for nid in res.network_ids
+            if (net := get_network(nid)) is not None
+        ]
+
+    networks_payload = [
+        {"id": net.id, "name": net.name, "collected": net.collected}
+        for net in target_nets
+    ]
+    collected_target_nets = [net for net in target_nets if net.collected]
+
+    requested_suburb = str(suburb or "").strip()
+    if requested_suburb:
+        chosen_suburb = requested_suburb
+    elif res.suburbs:
+        chosen_suburb = res.suburbs[0]
+    else:
+        chosen_suburb = ""
+
+    note_override: str | None = None
+    if explicit_net is not None and not explicit_net.collected:
+        history = suburb_history(
+            [], suburb=chosen_suburb, days=window_days, now=now
+        )
+        note_override = (
+            f"{explicit_net.name} is not collected, so no outage history "
+            f"is on record."
+        )
+    elif not collected_target_nets:
+        history = suburb_history(
+            [], suburb=chosen_suburb, days=window_days, now=now
+        )
+        if target_nets:
+            names = ", ".join(net.name for net in target_nets)
+            note_override = (
+                f"Postcode {cleaned_pc} is on {names} (not collected), "
+                f"so no outage history is on record."
+            )
+        else:
+            note_override = (
+                f"Postcode {cleaned_pc} has no known network or suburb "
+                f"mapping, so no outage history is on record."
+            )
+    elif not chosen_suburb:
+        history = suburb_history([], suburb="", days=window_days, now=now)
+        note_override = (
+            f"No suburb mapping is on record for postcode {cleaned_pc}; "
+            f"pass a suburb name to query history."
+        )
+    else:
+        samples: list[dict[str, Any]] = []
+        for net in collected_target_nets:
+            samples.extend(ctx.store.history_samples(net.id))
+        history = suburb_history(
+            samples,
+            suburb=chosen_suburb,
+            days=window_days,
+            now=now,
+        )
+
+    return {
+        "postcode": cleaned_pc,
+        "suburb": history["suburb"],
+        "networks": networks_payload,
+        "window_days": history["window_days"],
+        "since": history["since"],
+        "generated_at": history["generated_at"],
+        "sample_data": ctx.is_sample_data(),
+        "confidence": history["confidence"],
+        "confidence_label": history["confidence_label"],
+        "totals": history["totals"],
+        "by_cause": history["by_cause"],
+        "by_month": history["by_month"],
+        "recent": history["recent"],
+        "excluded_unparsed": history["excluded_unparsed"],
+        "excluded_duration": history["excluded_duration"],
+        "note": note_override if note_override is not None else history["note"],
+    }
+
+
 def _parse_started_at(rec: dict[str, Any]) -> datetime | None:
     """Parse a stored outage start timestamp; naive values are treated as UTC."""
     raw = rec.get("started_at")
@@ -559,6 +676,9 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/estimates":
                 self._handle_estimates(params)
                 return
+            if path == "/api/history":
+                self._handle_history(params)
+                return
             if path == "/api/snapshots":
                 self._handle_snapshots(params)
                 return
@@ -615,6 +735,30 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
         self._send_json(
             HTTPStatus.OK, build_estimates_payload(self.server.context, net_id)
         )
+
+    def _handle_history(self, params: dict[str, list[str]]) -> None:
+        raw_pc = (params.get("postcode") or [""])[0].strip()
+        raw_suburb = (params.get("suburb") or [""])[0].strip() or None
+        raw_days = (params.get("days") or [""])[0].strip() or None
+        raw_network = (params.get("network") or [""])[0].strip().lower() or None
+        try:
+            payload = build_history_payload(
+                self.server.context,
+                postcode=raw_pc,
+                suburb=raw_suburb,
+                days=raw_days,
+                network_id=raw_network,
+            )
+        except KeyError as exc:
+            self._send_json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": f"Unknown network: {exc.args[0]}"},
+            )
+            return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        self._send_json(HTTPStatus.OK, payload)
 
     def _handle_snapshots(self, params: dict[str, list[str]]) -> None:
         net_id = (params.get("network") or [""])[0].strip().lower()
