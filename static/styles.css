@@ -426,6 +426,124 @@ a:hover {
   color: var(--muted);
 }
 
+/* Watch controls */
+
+.section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: none;
+  color: var(--paper);
+  font-family: inherit;
+  font-size: var(--fs-3);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), color 160ms var(--ease);
+}
+
+.btn-ghost:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.btn-ghost:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.watch-result {
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--accent);
+  background: rgba(255, 224, 77, 0.07);
+  color: var(--paper);
+  font-size: var(--fs-3);
+  overflow-wrap: anywhere;
+}
+
+.watch-result-error {
+  border-left-color: var(--out);
+  background: rgba(255, 138, 91, 0.08);
+  color: #ffc3ab;
+}
+
+.watch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.watch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.watch-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.watch-name {
+  font-size: var(--fs-2);
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.watch-meta {
+  font-size: var(--fs-3);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.btn-remove {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-3);
+  cursor: pointer;
+  transition: border-color 160ms var(--ease), color 160ms var(--ease);
+}
+
+.btn-remove:hover {
+  border-color: var(--out);
+  color: #ffc3ab;
+}
+
+.btn-remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.btn-primary:disabled,
+.btn-remove:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .split {
   border-bottom: 1px solid var(--line);
 }

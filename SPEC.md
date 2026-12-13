@@ -341,3 +341,166 @@ and an `estimate` key on every outage item, so the fallback file and the API agr
   `unknown`.
 - An estimate is not a promise. Restoration depends on fault size, crew
   availability, weather and damage assessment, and the UI says so explicitly.
+## 14. Planned interruption watch (plannedout)
+
+Question: "will the power go off while I am home, and can I put it in my calendar?"
+
+A household plans around a scheduled interruption. The distributor publishes the date,
+the window and the suburbs. Nothing sends that window to the household calendar. Nothing
+reminds them 48 hours before. The household finds out on the day, after the fridge is
+already warm.
+
+### 14.1 Scope
+
+In scope:
+
+- A saved watch on a postcode, with an optional label. The watch persists in SQLite.
+- A calendar feed per postcode and per watch. The feed holds one event per planned
+  interruption that starts in the next 14 days.
+- Two reminders on every event: 48 hours before the start, and 1 hour before the start.
+- A text digest that lists each watch, its next planned window and the new-event count
+  since the last check.
+- A watch action and a watched-addresses card in the UI.
+
+Out of scope:
+
+- Email, SMS and push delivery. The calendar client owns delivery.
+- A public subscription server. The feed answers one request and sets no cookie.
+- Accounts. A watch is a local row, not a user.
+- Automatic re-collect. The existing `collect` command keeps that job.
+
+### 14.2 Calendar format
+
+The feed follows RFC 5545. `outwatch/ics.py` builds it by hand with no third-party
+package.
+
+- `BEGIN:VCALENDAR` with `VERSION:2.0`, `PRODID:-//fuleinist//outwatch//EN`,
+  `CALSCALE:GREGORIAN` and `METHOD:PUBLISH`.
+- `X-WR-CALNAME` reads `outwatch planned interruptions - <label or postcode>`.
+- One `VEVENT` per planned outage. The `UID` reads
+  `<network_id>-<outage_id>@outwatch.fuleinist.dev` and stays stable across collects. A
+  calendar client updates the event in place instead of adding a copy.
+- `DTSTAMP` is the generation time in UTC. `DTSTART` and `DTEND` are the planned start
+  and the planned end, converted to UTC.
+- `SUMMARY` reads `Planned power interruption - <first suburb> (and N more)`.
+- `DESCRIPTION` carries the network name, the customer count, the status, the local
+  window and the source URL. It never carries fabricated text.
+- `LOCATION` carries the suburb list and the state.
+- Each event carries two `VALARM` blocks: `TRIGGER:-P2D` and `TRIGGER:-PT1H`, both with
+  `ACTION:DISPLAY` and a `DESCRIPTION`.
+- An event whose start is already in the past is dropped.
+- An event with no planned end uses a 4 hour window from the start. The `DESCRIPTION`
+  then says `End time assumed: the feed published a start only.`
+- When the postcode resolves to a network that outwatch does not collect, the calendar is
+  empty and `X-WR-CALNAME` says `not collected`. The response stays 200.
+
+Matching rule. A planned record enters the feed only when it matches the postcode.
+
+- Keep the record when `postcodes` contains the postcode.
+- Keep the record when the network publishes no postcodes, and one of its suburbs
+  equals one of the postcode's resolved suburbs under `casefold()`.
+- Drop every other record. The lookup list may show the whole network, but the calendar
+  never does. An unmatched record is not a local interruption.
+
+When a network publishes neither a postcode nor a suburb for its records, no record can
+be matched. The feed is then empty and the note says so by name:
+`<network> does not publish a suburb or postcode per outage, so no planned interruption
+can be matched to this address.`
+
+Encoding rules:
+
+- Lines end with CRLF.
+- A content line folds at 75 octets or fewer. A continuation line starts with one space.
+- Backslash, semicolon, comma and newline are escaped in text values.
+
+### 14.3 Watch record
+
+```
+Watch:
+  id: int
+  postcode: str            # four digits
+  label: str               # user text, may be ""
+  created_at: str          # ISO 8601 with offset
+  last_checked_at: str | None
+  last_event_count: int
+```
+
+The store keeps watches in a `watches` table. `add_watch` rejects a duplicate postcode and
+label pair. `delete_watch` returns False for an unknown id.
+
+### 14.4 API
+
+- `GET /api/watch` returns `{"watches": [Watch plus "planned"], "now"}`. The `planned`
+  object carries `count`, `next_start_at` and `next_summary`, so the UI needs one call.
+- `POST /api/watch` with `{"postcode": "3666", "label": "Home"}` returns 201 with the
+  Watch. A bad postcode returns 400. A duplicate returns 409.
+- `DELETE /api/watch?id=N` returns 200 `{"deleted": true}`. An unknown id returns 404.
+- `GET /api/calendar?postcode=3666` returns 200 with
+  `Content-Type: text/calendar; charset=utf-8` and
+  `Content-Disposition: attachment; filename="outwatch-planned-3666.ics"`.
+- `GET /api/calendar?watch=N` returns the same body for a saved watch.
+- A bad postcode returns 400 with a JSON body. An unknown watch id returns 404.
+
+The calendar response carries `Cache-Control: no-store`.
+
+### 14.5 CLI
+
+- `py -3 -m outwatch calendar --postcode 3666 [--out PATH]` writes the feed and prints the
+  event count. It prints to stdout when `--out` is absent.
+- `py -3 -m outwatch watch add --postcode 3666 [--label Home]`
+- `py -3 -m outwatch watch list`
+- `py -3 -m outwatch watch remove --id 1`
+- `py -3 -m outwatch digest [--out PATH]` prints one line per watch and updates
+  `last_checked_at` and `last_event_count`. It exits 0. It exits 1 when no watch exists.
+
+### 14.6 UI
+
+Tier B stays. The planned card gains two controls above the table:
+
+- `Watch this postcode`, a button. It saves the watch and shows the result inline.
+- `Add to calendar (.ics)`, a link to `/api/calendar?postcode=<pc>`.
+
+A new supporting card `Watched addresses` lists each watch with the postcode, the label,
+the planned count, the next window and a `Remove` button. The empty state reads
+`No watched addresses yet` and offers the same action.
+
+Behaviour:
+
+- The calendar link stays a plain anchor with a `download` attribute. No blob URL, no CDN.
+- `Remove` calls DELETE and re-renders. A failed call shows the error text.
+- The card never blocks the hero action.
+- No console error, and no horizontal overflow at 390 px.
+
+### 14.7 Acceptance criteria
+
+1. `py -3 -m unittest discover -s tests -v` passes, and the suite grows by at least 14
+   tests.
+2. `GET /api/calendar?postcode=3666` returns 200, the calendar content type, a body that
+   starts with `BEGIN:VCALENDAR` and ends with `END:VCALENDAR\r\n`, and one `VEVENT` per
+   planned outage for that postcode. Every `VEVENT` carries two `VALARM` blocks with
+   `TRIGGER:-P2D` and `TRIGGER:-PT1H`.
+3. No `VEVENT` carries a start in the past.
+4. Every content line is 75 octets or fewer before the CRLF, and every continuation line
+   starts with one space.
+5. `GET /api/calendar?postcode=12` returns 400. `GET /api/calendar?postcode=2000` returns
+   200 with zero `VEVENT` and a calendar name that says the network is not collected.
+6. `POST /api/watch` returns 201. The row survives a server restart. A duplicate returns
+   409. `DELETE` removes it.
+7. `py -3 -m outwatch calendar --postcode 3666 --out <tmp>` exits 0. The file passes the
+   same checks as criterion 2.
+8. `py -3 -m outwatch digest` exits 0 and prints one line per watch.
+9. The UI shows the watch button, the calendar link and the watched-addresses card. No
+   console error. No horizontal overflow at 390 px.
+10. No fabricated event, no fake suburb and no placeholder text.
+11. `docs/screenshots/` holds a fresh desktop capture and a fresh mobile capture from the
+    visual gate.
+
+### 14.8 Limits
+
+- A watch is local state on this server. It is not an account and it does not sync.
+- The feed publishes the planned window, not a guarantee. A crew can cancel or delay a
+  window. The calendar event carries the status from the last collect.
+- Planned data exists only for networks that outwatch collects. NSW and QLD return an
+  empty calendar with a named reason.
+- A calendar client decides when a reminder fires. A phone that is off at the trigger time
+  shows the reminder later.

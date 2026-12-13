@@ -27,6 +27,7 @@ Australian electricity outage maps are split across more than a dozen regional d
 - **Zero third-party dependencies**: Python 3.12 standard library only (`urllib.request`, `sqlite3`, `zoneinfo`, `http.server`, `unittest`) and plain static HTML/CSS/ES modules with no bundler and no runtime CDN.
 - **Dark control-room layout**: oversized postcode field and an answer-first verdict above the fold at 390 px, a hairline data ledger instead of card grids, text labels on every state, `localStorage` memory, and `#p=3082` deep links.
 - **Restoration estimates**: per-outage median and 80% range from completed outage history, with the sample size shown; fewer than 3 completed cases shows a labelled refusal instead of a number.
+- **Planned interruption watches**: save a postcode as a watch and export an RFC 5545 calendar feed where each planned interruption is one event with two reminders, 48 hours and 1 hour before it starts, plus a text digest and a watched-address list in the UI.
 
 ## Quick start
 
@@ -97,6 +98,25 @@ AusNet's Victorian postcode index (`https://outagetrackerservice.ausnetservices.
 1. **Collection (`outwatch collect`)** fetches each enabled adapter with `urllib.request` (20 s timeout, browser User-Agent, one retry on 5xx or timeout), parses local timestamps into ISO 8601 with explicit offsets (`Australia/Melbourne` for AusNet, upstream offsets for Western Power), and applies active/upcoming filters to drop historical, restored, cancelled, and off-map records.
 2. **Storage (`outwatch/store.py`)** writes a row to `snapshots` and normalised JSON rows to `outages` in `data/outwatch.db`, pruning older snapshots beyond 30 per network, and writes a static `data/latest.json` copy. If a fetch or parse fails, the error is recorded while reads continue serving the last good snapshot marked `unavailable`.
 3. **Serving (`outwatch serve`)** runs `http.server.ThreadingHTTPServer` bound to `127.0.0.1`. Request handlers never contact upstream networks; they read SQLite or fall back to `data/latest.json`.
+
+### Planned interruptions to your calendar
+
+A household can save a postcode as a watch and download an RFC 5545 calendar feed. Each planned interruption becomes one event carrying two reminders: 48 hours before it starts and 1 hour before it starts.
+
+```powershell
+# Export the planned-interruption feed for one postcode to a file
+py -3 -m outwatch calendar --postcode 3666 --out feed.ics
+
+# Print one digest line per saved watch
+py -3 -m outwatch digest
+
+# Manage watches from the command line
+py -3 -m outwatch watch add --postcode 3666 --label Home
+py -3 -m outwatch watch list
+py -3 -m outwatch watch remove --id 1
+```
+
+The same data is served over HTTP. `GET`, `POST`, and `DELETE /api/watch` manage the saved watches, and `GET /api/calendar?postcode=3666` (or `?watch=<id>`) returns the `.ics` feed. The web UI adds a "Watch this postcode" button, an "Add to calendar (.ics)" download link, and a watched-address list with per-row removal.
 
 ## Limits
 

@@ -123,6 +123,17 @@ class OutageStore:
                 missing_count INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (network_id, outage_id)
             );
+
+            CREATE TABLE IF NOT EXISTS watches (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                postcode TEXT NOT NULL,
+                label TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                last_checked_at TEXT,
+                last_event_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_watches_postcode_label
+                ON watches(postcode, label);
             """
         )
 
@@ -215,6 +226,78 @@ class OutageStore:
                 (postcode,),
             ).fetchall()
             return [(r["suburb"], r["network_name"], r["state"]) for r in rows]
+
+    @staticmethod
+    def _watch_from_row(row: sqlite3.Row) -> dict[str, Any]:
+        checked_at = row["last_checked_at"]
+        return {
+            "id": int(row["id"]),
+            "postcode": str(row["postcode"]),
+            "label": str(row["label"]),
+            "created_at": str(row["created_at"]),
+            "last_checked_at": (
+                str(checked_at) if checked_at is not None else None
+            ),
+            "last_event_count": int(row["last_event_count"]),
+        }
+
+    def add_watch(
+        self, postcode: str, label: str = "", *, now: datetime | None = None
+    ) -> dict[str, Any]:
+        """Insert a watch row; duplicates on (postcode, label) raise."""
+        ref_now = ensure_aware(now)
+        with self._connect() as conn:
+            cur = conn.execute(
+                "INSERT INTO watches (postcode, label, created_at)"
+                " VALUES (?, ?, ?)",
+                (postcode, label, to_iso(ref_now)),
+            )
+            watch_id = int(cur.lastrowid)
+            row = conn.execute(
+                "SELECT id, postcode, label, created_at, last_checked_at,"
+                " last_event_count FROM watches WHERE id = ?",
+                (watch_id,),
+            ).fetchone()
+            return self._watch_from_row(row)
+
+    def list_watches(self) -> list[dict[str, Any]]:
+        """Return every saved watch ordered by id."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, postcode, label, created_at, last_checked_at,"
+                " last_event_count FROM watches ORDER BY id"
+            ).fetchall()
+        return [self._watch_from_row(row) for row in rows]
+
+    def get_watch(self, watch_id: int) -> dict[str, Any] | None:
+        """Return one watch by id, or None when it does not exist."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT id, postcode, label, created_at, last_checked_at,"
+                " last_event_count FROM watches WHERE id = ?",
+                (int(watch_id),),
+            ).fetchone()
+        return None if row is None else self._watch_from_row(row)
+
+    def delete_watch(self, watch_id: int) -> bool:
+        """Delete one watch; True when a row was removed."""
+        with self._connect() as conn:
+            cur = conn.execute(
+                "DELETE FROM watches WHERE id = ?", (int(watch_id),)
+            )
+            return cur.rowcount > 0
+
+    def record_watch_check(
+        self, watch_id: int, event_count: int, *, now: datetime | None = None
+    ) -> None:
+        """Stamp a watch with the time and event count of its latest check."""
+        ref_now = ensure_aware(now)
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE watches SET last_checked_at = ?, last_event_count = ?"
+                " WHERE id = ?",
+                (to_iso(ref_now), int(event_count), int(watch_id)),
+            )
 
     def list_snapshots(
         self, network_id: str, limit: int = 10

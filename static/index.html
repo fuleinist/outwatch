@@ -88,6 +88,11 @@
           <h2 id="planned-heading" class="section-title">Planned interruptions, next 14 days</h2>
           <span id="planned-count" class="section-count">0</span>
         </div>
+        <div class="section-actions">
+          <button type="button" id="watch-btn" class="btn-primary">Watch this postcode</button>
+          <a id="calendar-link" class="btn-ghost" href="/api/calendar" download>Add to calendar (.ics)</a>
+        </div>
+        <p id="watch-result" class="watch-result" role="status" hidden></p>
         <div id="planned-list" class="table-wrap">
           <p class="empty-note">Scheduled interruptions for your network will appear here.</p>
         </div>
@@ -132,6 +137,15 @@
               <tr><td colspan="4" class="empty-note">Loading network coverage.</td></tr>
             </tbody>
           </table>
+        </div>
+      </section>
+
+      <section class="section section-watch" aria-labelledby="watch-heading">
+        <div class="section-head">
+          <h2 id="watch-heading" class="section-title">Watched addresses</h2>
+        </div>
+        <div id="watch-list" class="watch-list">
+          <p id="watch-empty" class="empty-note">No watched addresses yet. Look up a postcode, then use Watch this postcode above.</p>
         </div>
       </section>
 

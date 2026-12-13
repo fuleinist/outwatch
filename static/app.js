@@ -31,6 +31,11 @@ const els = {
   durationBars: document.getElementById("duration-bars"),
   plannedCount: document.getElementById("planned-count"),
   plannedList: document.getElementById("planned-list"),
+  watchBtn: document.getElementById("watch-btn"),
+  calendarLink: document.getElementById("calendar-link"),
+  watchResult: document.getElementById("watch-result"),
+  watchList: document.getElementById("watch-list"),
+  watchEmpty: document.getElementById("watch-empty"),
   estimatesWindow: document.getElementById("estimates-window"),
   estimatesBody: document.getElementById("estimates-body"),
   footerBuild: document.getElementById("footer-build"),
@@ -38,6 +43,7 @@ const els = {
 
 let lastServerNow = null;
 let verdictTimer = null;
+let currentPostcode = null;
 
 function esc(value) {
   return String(value ?? "")
@@ -405,6 +411,128 @@ function renderPlannedOutages(data) {
   </table>`;
 }
 
+function showWatchResult(message, isError = false) {
+  if (!els.watchResult) {
+    return;
+  }
+  els.watchResult.textContent = message || "";
+  els.watchResult.classList.toggle("watch-result-error", Boolean(isError));
+  els.watchResult.hidden = !message;
+}
+
+function syncWatchControls() {
+  if (els.calendarLink && currentPostcode) {
+    els.calendarLink.href = `/api/calendar?postcode=${encodeURIComponent(currentPostcode)}`;
+  }
+}
+
+async function addWatch() {
+  if (!currentPostcode) {
+    showWatchResult("Look up a postcode first.");
+    if (els.input) {
+      els.input.focus();
+    }
+    return;
+  }
+  els.watchBtn.disabled = true;
+  try {
+    const resp = await fetch("/api/watch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ postcode: currentPostcode }),
+    });
+    const payload = await resp.json();
+    if (!resp.ok) {
+      showWatchResult(
+        payload.error || `Could not save the watch (HTTP ${resp.status}).`,
+        true
+      );
+      return;
+    }
+    const label = payload.label ? ` "${payload.label}"` : "";
+    showWatchResult(
+      `Watching ${payload.postcode}${label}. Add it to your calendar with the .ics link.`
+    );
+    await loadWatches();
+  } catch (err) {
+    showWatchResult(`Could not reach the local outwatch server: ${err.message}`, true);
+  } finally {
+    els.watchBtn.disabled = false;
+  }
+}
+
+function watchRowHtml(watch) {
+  const planned = watch.planned || {};
+  const name = `${watch.postcode}${watch.label ? ` · ${watch.label}` : ""}`;
+  const count = Number(planned.count) || 0;
+  const countText =
+    count === 1 ? "1 planned interruption" : `${count} planned interruptions`;
+  const next = planned.next_start_at
+    ? `next ${formatTime(planned.next_start_at)}`
+    : "no window in the next 14 days";
+  const summary = planned.next_summary ? ` · ${planned.next_summary}` : "";
+  return `<div class="watch-row">
+    <div class="watch-row-text">
+      <span class="watch-name">${esc(name)}</span>
+      <span class="watch-meta">${esc(countText)}, ${esc(next)}${esc(summary)}</span>
+    </div>
+    <button type="button" class="btn-remove" data-watch-id="${esc(watch.id)}">Remove</button>
+  </div>`;
+}
+
+function renderWatches(watches) {
+  if (!els.watchList) {
+    return;
+  }
+  if (!Array.isArray(watches) || watches.length === 0) {
+    els.watchList.innerHTML = `<p id="watch-empty" class="empty-note">No watched addresses yet. Look up a postcode, then use Watch this postcode above.</p>`;
+    els.watchEmpty = document.getElementById("watch-empty");
+    return;
+  }
+  els.watchList.innerHTML = watches.map(watchRowHtml).join("");
+  els.watchEmpty = null;
+}
+
+async function loadWatches() {
+  try {
+    const resp = await fetch("/api/watch");
+    const payload = await resp.json();
+    if (!resp.ok) {
+      els.watchList.innerHTML = `<p class="empty-note">${esc(
+        payload.error || "Watch list is unavailable."
+      )}</p>`;
+      return;
+    }
+    renderWatches(payload.watches || []);
+  } catch {
+    els.watchList.innerHTML = `<p class="empty-note">Watch list is unavailable right now.</p>`;
+  }
+}
+
+async function removeWatch(button) {
+  const watchId = button.dataset.watchId;
+  button.disabled = true;
+  try {
+    const resp = await fetch(`/api/watch?id=${encodeURIComponent(watchId)}`, {
+      method: "DELETE",
+    });
+    const payload = await resp.json();
+    if (!resp.ok) {
+      showWatchResult(
+        payload.error || `Could not remove the watch (HTTP ${resp.status}).`,
+        true
+      );
+      button.disabled = false;
+      return;
+    }
+    showWatchResult(`Removed watch ${watchId}.`);
+    await loadWatches();
+  } catch (err) {
+    showWatchResult(`Could not reach the local outwatch server: ${err.message}`, true);
+    button.disabled = false;
+  }
+}
+
 const CONFIDENCE_LABELS = {
   ok: "Confident",
   early: "Early",
@@ -532,6 +660,8 @@ async function runLookup(postcode, updateHash = true) {
     renderActiveOutages(payload);
     renderDurationBars(payload);
     renderPlannedOutages(payload);
+    currentPostcode = cleaned;
+    syncWatchControls();
     await loadEstimates(payload);
   } catch (err) {
     showFormError(`Could not reach the local outwatch server: ${err.message}`);
@@ -554,6 +684,8 @@ async function init() {
   } catch {
     els.coverageLine.textContent = "Server unreachable";
   }
+
+  await loadWatches();
 
   const hashPc = parseHashPostcode();
   let savedPc = null;
@@ -584,6 +716,27 @@ window.addEventListener("hashchange", () => {
   const hashPc = parseHashPostcode();
   if (hashPc) {
     runLookup(hashPc, false);
+  }
+});
+
+els.watchBtn.addEventListener("click", () => {
+  addWatch();
+});
+
+els.calendarLink.addEventListener("click", (event) => {
+  if (!currentPostcode) {
+    event.preventDefault();
+    showWatchResult("Look up a postcode first.");
+    if (els.input) {
+      els.input.focus();
+    }
+  }
+});
+
+els.watchList.addEventListener("click", (event) => {
+  const button = event.target.closest(".btn-remove");
+  if (button) {
+    removeWatch(button);
   }
 });
 
