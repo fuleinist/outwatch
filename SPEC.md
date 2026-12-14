@@ -672,3 +672,215 @@ and shows one inline error line.
 11. The UI shows the card, the confidence label and the empty state. No console error.
 12. No horizontal overflow at 390 px. The visual gate passes at tier B.
 13. No fabricated outage and no placeholder suburb.
+
+## 16. Connectivity check (towerdown)
+
+Question: "the power is out, so is my internet and mobile also down, and for how long
+will the mobile link hold?"
+
+A household decides between two plans: wait at home, or move somewhere with coverage.
+The answer turns on two different things. The fixed line follows the premises power. The
+mobile link follows the tower battery and the handset charge.
+
+### 16.1 Honesty rule (read this first)
+
+There is no public per-postcode carrier outage feed. The nbn outage endpoints return 404.
+The Telstra status endpoints close the connection. The Optus endpoint returns 503. Do not
+scrape a map, do not invent a carrier status and do not present a model output as a
+measurement.
+
+This feature reports two things, and labels each one:
+
+- The **fixed line** is a documented dependency rule. Fixed-line nbn needs premises power,
+  so the service stops when the power stops. That is a rule with a citation.
+- The **mobile link** is an estimate from published tower battery figures. Every state
+  carries its range and its source URL. The word "estimate" appears in the label.
+
+Every payload carries `method` and `sources`. The UI prints the method line under the
+card heading.
+
+### 16.2 Module `outwatch/connectivity.py`
+
+No third-party package. The module is pure. It never reads the clock, never opens a
+socket and never touches the store.
+
+```
+HOLDOVER = {
+    "mobile_low_minutes": 180,    # Telstra: 3 to 12 hours of battery backup
+    "mobile_high_minutes": 720,
+    "nbn_battery_minutes": 300,   # nbn fibre guide: about 5 hours including reserve
+}
+
+SOURCES = {
+    "nbn_power": "https://www.nbnco.com.au/learn/what-happens-in-a-power-blackout",
+    "nbn_battery": "https://www.nbnco.com.au/learn/network-technology/fibre-to-the-premises-explained-fttp/battery-back-up-information",
+    "nbn_guide": "https://www.nbnco.com.au/content/dam/nbnco/documents/nbn-fibre-user-guide.pdf",
+    "mobile_battery": "https://www.telstra.com.au/exchange/-mobile-networks-explained--why-your-mobile-signal-and-coverage-",
+    "mobile_hardening": "https://www.infrastructure.gov.au/media-communications/phone/mobile-network-hardening-program",
+}
+
+assess_connectivity(
+    *,
+    postcode: str,
+    state: str,
+    outages: list[dict],
+    now: datetime,
+    has_battery_backup: bool = False,
+) -> dict
+```
+
+Rules:
+
+- `outages` holds normalised outage records, the same shape the lookup route returns.
+  Only `kind == "unplanned"` records count. A planned record never raises a connectivity
+  alarm.
+- The assessment uses the earliest `started_at` among the active unplanned records. That
+  is when the premises lost power.
+- An unparseable or missing `started_at` makes the power duration unknown. Both states
+  then become `unknown`. The reason names the missing start time.
+- `elapsed_minutes` is `now - started_at` in whole minutes, floored at 0.
+- `has_battery_backup` is the household's own declaration. It defaults to False.
+
+### 16.3 Fixed-line state
+
+| Condition | `state` | `label` |
+|---|---|---|
+| No active unplanned outage | `up` | `Your power is on, so your nbn service is on.` |
+| Power out, no battery declared | `down` | `Your nbn service is off while the power is off.` |
+| Power out, battery declared, elapsed under 300 min | `running_on_battery` | `Your nbn battery has about N minutes left.` |
+| Power out, battery declared, elapsed at or over 300 min | `battery_flat` | `Your nbn battery is likely flat by now.` |
+| Start time unknown | `unknown` | `The start time is missing, so the nbn state is unknown.` |
+
+`remaining_minutes` is `max(0, 300 - elapsed_minutes)` when a battery is declared, and
+null otherwise. `holdover_minutes` is 300 when a battery is declared, else null.
+
+### 16.4 Mobile state
+
+| Condition | `state` | `label` |
+|---|---|---|
+| No active unplanned outage | `up` | `Your power is on, so the mobile network is not affected by a power cut.` |
+| Elapsed under 180 min | `likely_up` | `Mobile towers near you usually hold about 3 to 12 hours.` |
+| Elapsed 180 to 720 min | `degraded` | `Tower backup is part used. Coverage may drop.` |
+| Elapsed over 720 min | `at_risk` | `Tower batteries are likely flat. Expect no coverage.` |
+| Start time unknown | `unknown` | `The start time is missing, so the mobile state is unknown.` |
+
+`remaining_low_minutes` is `max(0, 180 - elapsed)` and `remaining_high_minutes` is
+`max(0, 720 - elapsed)`. Both are null when the start time is unknown.
+
+The handset is a separate line, always present: `Your phone needs its own charge. A
+power cut also stops the charger.` It is not a state, it is a fixed note.
+
+### 16.5 Actions
+
+`actions` is an ordered list of `{"priority": int, "text": str}`. Emit only the rules
+that fire:
+
+1. Power out and fixed line `down`: `Your internet is already off. Use mobile data.`
+2. Mobile `degraded` or `at_risk`: `Charge your phone now. Tower backup is finite.`
+3. Fixed line `down` or `battery_flat`: `A landline over nbn will not work. Use a mobile for 000.`
+4. Mobile `at_risk`: `If you need coverage, move towards a town or a major road.`
+5. No active outage: no action. The list is empty.
+6. Unknown start time: one action, `Check the outage start time on your network map, then run this again.`
+
+Priority is 1 for the highest. Sort ascending.
+
+### 16.6 Payload
+
+```
+{
+  "postcode": "3082",
+  "state": "VIC",
+  "generated_at": "<iso>",
+  "sample_data": false,
+  "method": "Fixed line follows premises power. Mobile is an estimate from published tower battery figures.",
+  "power": {
+    "active": true,
+    "outages": 1,
+    "started_at": "<iso>" | null,
+    "estimated_restore_at": "<iso>" | null,
+    "elapsed_minutes": 185
+  },
+  "fixed_line": {
+    "service": "nbn",
+    "state": "down",
+    "label": "<from the table>",
+    "remaining_minutes": null,
+    "holdover_minutes": null,
+    "source": "https://www.nbnco.com.au/learn/what-happens-in-a-power-blackout"
+  },
+  "mobile": {
+    "state": "degraded",
+    "label": "<from the table>",
+    "elapsed_minutes": 185,
+    "holdover_low_minutes": 180,
+    "holdover_high_minutes": 720,
+    "remaining_low_minutes": 0,
+    "remaining_high_minutes": 535,
+    "note": "<the handset line>",
+    "sources": ["<telstra url>", "<hardening url>"]
+  },
+  "actions": [{"priority": 1, "text": "<text>"}],
+  "sources": {"<key>": "<url>"},
+  "note": "<one sentence that names the postcode and the reason for the state>"
+}
+```
+
+### 16.7 API
+
+`GET /api/connectivity?postcode=3082[&battery=1]`
+
+- A postcode that is not four digits returns 400 `{"error": "Invalid postcode"}`.
+- `battery=1` sets `has_battery_backup` true. Any other value is false.
+- The handler reads the same lookup path the existing routes use. It makes no network
+  call.
+- A postcode on a network that outwatch does not collect returns 200. `power.active` is
+  false, both states are `unknown`, and the note names the missing network. Never invent
+  an outage.
+- A postcode with no resolved suburb still returns 200 with `power.active: false`.
+- Register the route in `do_GET` next to `/api/history`. An unknown `/api/` path still
+  returns the existing 404 body.
+
+### 16.8 CLI
+
+`py -3 -m outwatch connectivity --postcode 3082 [--battery] [--json] [--db PATH]`
+
+- Text mode prints one line per fact: postcode and state, power status, fixed-line state
+  and label, mobile state and label, the remaining range, then one line per action.
+- `--json` prints the payload.
+- Exit 0 on success. Exit 1 on an invalid postcode.
+
+### 16.9 UI
+
+Tier B stays. One new supporting card after `Suburb outage history`, heading
+`Internet and phone`, with the method line under it in small text.
+
+- Two rows, one per service. Each row: a name, a state chip with a text label, and the
+  detail line. The state chip carries a text label, never colour alone.
+- A holdover bar for the mobile row. The bar shows elapsed time against the 12 hour high
+  bound, with the remaining range printed as text at the end. No fake axis.
+- The action list, up to four lines, as a plain list.
+- The empty state, when `power.active` is false: `No active power outage. Nothing to
+  check.` No bar, no alarm colour.
+- The card loads with the lookup. A failed call leaves the rest of the page usable and
+  shows one inline error line.
+- The battery toggle is one checkbox, `I have an nbn battery or a UPS`. It re-runs the
+  call. It defaults to off and does not persist.
+
+### 16.10 Acceptance criteria
+
+1. `py -3 -m unittest discover -s tests -v` passes, with at least 14 new tests.
+2. `assess_connectivity` is pure: the same inputs return an equal payload twice.
+3. The fixed-line table is asserted at all five states.
+4. The mobile table is asserted at 2 hours, 6 hours and 20 hours, plus the unknown case.
+5. A planned outage alone never sets `power.active` true.
+6. `elapsed_minutes` is floored at 0 for a future start time.
+7. `GET /api/connectivity?postcode=12` returns 400.
+8. `GET /api/connectivity?postcode=6000` returns 200 with the payload keys above.
+9. A not-collected postcode returns 200, both states `unknown`, and a named reason.
+10. `py -3 -m outwatch connectivity --postcode 3082` exits 0 and prints both states.
+    An invalid postcode exits 1.
+11. The UI shows the card, both chips and the action list. The empty state shows no bar.
+    No console error. No horizontal overflow at 390 px.
+12. The visual gate passes at tier B and `docs/screenshots/` gains a fresh capture.
+13. Every number in the payload traces to a key in `SOURCES`.
+14. No fabricated carrier outage and no invented protection window.

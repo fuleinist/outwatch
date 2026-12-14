@@ -815,6 +815,231 @@ a:hover {
   font-size: var(--fs-3);
 }
 
+/* Internet and phone (connectivity) */
+
+.connectivity-head {
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.connectivity-method {
+  margin: 0;
+  max-width: 64ch;
+  font-size: var(--fs-4);
+  color: var(--muted);
+}
+
+.connectivity-controls {
+  margin-bottom: 16px;
+}
+
+.battery-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: var(--fs-3);
+  color: var(--paper);
+  cursor: pointer;
+}
+
+.battery-toggle input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--ink-2);
+  cursor: pointer;
+  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
+}
+
+.battery-toggle input[type="checkbox"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  background: var(--accent-ink);
+  clip-path: polygon(10% 57%, 20% 47%, 40% 67%, 81% 18%, 91% 28%, 40% 87%);
+  opacity: 0;
+  transform: scale(0.75);
+  transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+}
+
+.battery-toggle input[type="checkbox"]:checked {
+  background: var(--accent);
+  border-color: var(--line);
+}
+
+.battery-toggle input[type="checkbox"]:checked::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.battery-toggle input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.connectivity-rows {
+  display: flex;
+  flex-direction: column;
+}
+
+.connectivity-row {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+
+.connectivity-row:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.connectivity-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.connectivity-service {
+  margin: 0;
+  font-size: var(--fs-2);
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.connectivity-chip {
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: var(--ink-2);
+}
+
+.connectivity-detail {
+  margin: 8px 0 0;
+  max-width: 64ch;
+  font-size: var(--fs-3);
+  color: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.connectivity-holdover {
+  margin-top: 12px;
+}
+
+.holdover-bar {
+  padding: 0;
+  border-top: 0;
+}
+
+.holdover-fill-live {
+  background: var(--ok);
+}
+
+.holdover-fill-warn {
+  background: var(--warn);
+}
+
+.holdover-fill-out {
+  background: var(--out);
+}
+
+.holdover-fill-muted {
+  background: var(--muted);
+}
+
+.connectivity-holdover-empty {
+  margin: 8px 0 0;
+  font-size: var(--fs-4);
+  color: var(--muted);
+}
+
+@media (min-width: 560px) {
+  .holdover-bar {
+    grid-template-columns: minmax(140px, auto) minmax(0, 1.4fr) minmax(130px, auto);
+  }
+}
+
+.connectivity-handset {
+  margin: 8px 0 0;
+  max-width: 64ch;
+  font-size: var(--fs-4);
+  color: var(--muted);
+}
+
+.connectivity-sources {
+  margin: 6px 0 0;
+  font-size: var(--fs-4);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.connectivity-sources a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+.connectivity-sources a:hover {
+  color: var(--paper);
+}
+
+.connectivity-actions-wrap {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.connectivity-subhead {
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.connectivity-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding-left: 20px;
+  max-width: 64ch;
+  font-size: var(--fs-3);
+  color: var(--paper);
+}
+
+.connectivity-actions li {
+  overflow-wrap: anywhere;
+}
+
+.connectivity-note {
+  margin: 14px 0 0;
+  max-width: 64ch;
+  font-size: var(--fs-4);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.connectivity-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--out);
+  background: var(--ink-2);
+  color: var(--out);
+  font-size: var(--fs-3);
+}
+
 .net-note {
   display: block;
   max-width: 30ch;

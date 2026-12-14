@@ -1,10 +1,10 @@
 {
-  "url": "http://127.0.0.1:8791",
+  "url": "http://127.0.0.1:8812",
   "tier": "B",
   "title": "outwatch · Australian power outage feed",
   "repo": "G:\\dev\\projects\\outwatch",
-  "gitSha": "13b4c057f12406cd1fc7568551b8fbc3382ab35c",
-  "capturedAt": "2026-12-13T22:13:51.003Z",
+  "gitSha": "0af8ed5a8ab3163940d4347801f646135ccee186",
+  "capturedAt": "2026-12-14T19:45:26.183Z",
   "viewports": [
     "1440x900",
     "390x844"
@@ -14,11 +14,11 @@
   "screenshots": [
     {
       "file": "docs/screenshots/hero-desktop.png",
-      "bytes": 229680
+      "bytes": 238829
     },
     {
       "file": "docs/screenshots/hero-mobile.png",
-      "bytes": 196325
+      "bytes": 203793
     }
   ],
   "results": {
@@ -30,7 +30,7 @@
       "available": true,
       "status": 200,
       "overflow": false,
-      "kb": 192
+      "kb": 199
     },
     "focus": {
       "sampled": 6,
@@ -93,14 +93,14 @@
     },
     "bundleKb": {
       "uncompressed": {
-        "js": 29,
-        "css": 16,
-        "total": 45
+        "js": 37,
+        "css": 20,
+        "total": 57
       },
       "gzip": {
-        "jsKb": 7,
-        "cssKb": 3,
-        "totalKb": 11
+        "jsKb": 9,
+        "cssKb": 4,
+        "totalKb": 13
       }
     }
   }

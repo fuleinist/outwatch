@@ -29,6 +29,7 @@ Australian electricity outage maps are split across more than a dozen regional d
 - **Restoration estimates**: per-outage median and 80% range from completed outage history, with the sample size shown; fewer than 3 completed cases shows a labelled refusal instead of a number.
 - **Planned interruption watches**: save a postcode as a watch and export an RFC 5545 calendar feed where each planned interruption is one event with two reminders, 48 hours and 1 hour before it starts, plus a text digest and a watched-address list in the UI.
 - **Suburb outage history**: per-suburb completed outage count, median and 80% duration range, cause breakdown, monthly trend, and recent incidents from the local archive via CLI (`outwatch history`), JSON API (`/api/history`), and UI.
+- **Internet and phone check**: checks fixed-line nbn and mobile outlook during an active power outage via CLI (`outwatch connectivity`), JSON API (`/api/connectivity`), and UI, applying the honesty rule that the fixed line follows premises power and the mobile figure is an estimate from published tower battery data.
 
 ## Quick start
 
@@ -79,7 +80,19 @@ names the suburb and the archive start instead of drawing a chart.
 
 ![Suburb outage history card at 390 px](docs/screenshots/history-mobile.png)
 
-Visual gate: pass, tier B, no console errors, no failed requests, no horizontal overflow at 1440x900 or 390x844. See [docs/screenshots/manifest.json](docs/screenshots/manifest.json).
+### Internet and phone (connectivity check)
+
+Fixed-line nbn follows the premises power, so it is off while the power is off. The mobile
+row is an estimate from published tower battery figures, and the card says so. These two
+captures come from the sample-data snapshot, so the header carries the sample-data flag.
+
+![Internet and phone card for postcode 3082 on sample data, nbn down and mobile at risk](docs/screenshots/connectivity-desktop.png)
+
+![Internet and phone card at 390 px](docs/screenshots/connectivity-mobile.png)
+
+Visual gate: pass, tier B, 0 failures, 0 warnings, no console errors, no failed requests,
+no horizontal overflow at 1440x900 or 390x844. See
+[docs/screenshots/manifest.json](docs/screenshots/manifest.json).
 
 ## Data sources
 
@@ -136,6 +149,7 @@ The same data is served over HTTP. `GET`, `POST`, and `DELETE /api/watch` manage
 - Feeds report suburb or incident-level outages rather than individual street addresses or smart-meter status.
 - Restoration estimates use completed AusNet incidents and episodes outwatch observed closing; fewer than 3 cases shows no number, only the sample count.
 - Suburb outage history covers only completed unplanned outages stored in the local archive (up to a 1,825-day window) and begins from when collection started.
+- There is no public per-postcode carrier outage feed, so the mobile connectivity state is an estimate from published tower battery ranges, not a live carrier measurement.
 - No push alerts, email notifications, street polygons, user accounts, or promised restoration times.
 
 ## License
