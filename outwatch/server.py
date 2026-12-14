@@ -15,6 +15,7 @@ from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
 from outwatch import __version__, ics
+from outwatch.connectivity import assess_connectivity
 from outwatch.estimate import build_summary, estimate_for_outage
 from outwatch.history import (
     DEFAULT_HISTORY_DAYS,
@@ -420,6 +421,72 @@ def build_history_payload(
     }
 
 
+def build_connectivity_payload(
+    ctx: ServerContext,
+    postcode: str,
+    has_battery_backup: bool = False,
+) -> dict[str, Any]:
+    """Build JSON response for GET /api/connectivity.
+
+    Raises ValueError for an invalid postcode so the handler can answer 400.
+    """
+    cleaned_pc = str(postcode or "").strip()
+    if not is_valid_postcode(cleaned_pc):
+        raise ValueError("Invalid postcode")
+
+    now = ensure_aware(ctx.now_fn())
+    lookup = build_lookup_payload(ctx, cleaned_pc)
+
+    if lookup["status"] in {"not_covered", "unknown"}:
+        assessed = assess_connectivity(
+            postcode=cleaned_pc,
+            state=lookup["state"],
+            outages=[],
+            now=now,
+            has_battery_backup=has_battery_backup,
+        )
+        if lookup["networks"]:
+            names = ", ".join(str(net["name"]) for net in lookup["networks"])
+            reason = f"{names} is not collected"
+            note = (
+                f"Postcode {cleaned_pc} is on {names} (not collected), "
+                "so power and connectivity states are unknown."
+            )
+        else:
+            reason = f"Postcode {cleaned_pc} has no known network mapping"
+            note = (
+                f"Postcode {cleaned_pc} is outside known Australian network "
+                "ranges, so power and connectivity states are unknown."
+            )
+        assessed["fixed_line"]["state"] = "unknown"
+        assessed["fixed_line"]["label"] = f"{reason}, so the nbn state is unknown."
+        assessed["mobile"]["state"] = "unknown"
+        assessed["mobile"]["label"] = f"{reason}, so the mobile state is unknown."
+        assessed["note"] = note
+    else:
+        assessed = assess_connectivity(
+            postcode=cleaned_pc,
+            state=lookup["state"],
+            outages=lookup["outages"],
+            now=now,
+            has_battery_backup=has_battery_backup,
+        )
+
+    return {
+        "postcode": assessed["postcode"],
+        "state": assessed["state"],
+        "generated_at": assessed["generated_at"],
+        "sample_data": ctx.is_sample_data(),
+        "method": assessed["method"],
+        "power": assessed["power"],
+        "fixed_line": assessed["fixed_line"],
+        "mobile": assessed["mobile"],
+        "actions": assessed["actions"],
+        "sources": assessed["sources"],
+        "note": assessed["note"],
+    }
+
+
 def _parse_started_at(rec: dict[str, Any]) -> datetime | None:
     """Parse a stored outage start timestamp; naive values are treated as UTC."""
     raw = rec.get("started_at")
@@ -679,6 +746,9 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/history":
                 self._handle_history(params)
                 return
+            if path == "/api/connectivity":
+                self._handle_connectivity(params)
+                return
             if path == "/api/snapshots":
                 self._handle_snapshots(params)
                 return
@@ -755,6 +825,21 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
                 {"error": f"Unknown network: {exc.args[0]}"},
             )
             return
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _handle_connectivity(self, params: dict[str, list[str]]) -> None:
+        raw_pc = (params.get("postcode") or [""])[0].strip()
+        raw_battery = (params.get("battery") or [""])[0].strip()
+        has_battery = raw_battery == "1"
+        try:
+            payload = build_connectivity_payload(
+                self.server.context,
+                postcode=raw_pc,
+                has_battery_backup=has_battery,
+            )
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
             return

@@ -40,12 +40,16 @@ const els = {
   estimatesBody: document.getElementById("estimates-body"),
   historyWindow: document.getElementById("history-window"),
   historyBody: document.getElementById("history-body"),
+  connectivityMethod: document.getElementById("connectivity-method"),
+  batteryToggle: document.getElementById("battery-toggle"),
+  connectivityBody: document.getElementById("connectivity-body"),
   footerBuild: document.getElementById("footer-build"),
 };
 
 let lastServerNow = null;
 let verdictTimer = null;
 let currentPostcode = null;
+let connectivityRequestId = 0;
 
 function esc(value) {
   return String(value ?? "")
@@ -773,6 +777,216 @@ async function loadHistory(postcode) {
   }
 }
 
+const CONNECTIVITY_STATES = {
+  up: { text: "Up", cls: "state-live", barCls: "holdover-fill-live" },
+  likely_up: { text: "Likely up (estimate)", cls: "state-live", barCls: "holdover-fill-live" },
+  running_on_battery: { text: "Running on battery", cls: "state-warn", barCls: "holdover-fill-warn" },
+  degraded: { text: "Degraded (estimate)", cls: "state-warn", barCls: "holdover-fill-warn" },
+  at_risk: { text: "At risk (estimate)", cls: "state-out", barCls: "holdover-fill-out" },
+  down: { text: "Down", cls: "state-out", barCls: "holdover-fill-out" },
+  battery_flat: { text: "Battery flat", cls: "state-out", barCls: "holdover-fill-out" },
+  unknown: { text: "Unknown", cls: "state-muted", barCls: "holdover-fill-muted" },
+};
+
+const CONNECTIVITY_EMPTY_TEXT = "No active power outage. Nothing to check.";
+
+function connectivityStateInfo(key) {
+  return (
+    CONNECTIVITY_STATES[key] || {
+      text: key || "Unknown",
+      cls: "state-muted",
+      barCls: "holdover-fill-muted",
+    }
+  );
+}
+
+function connectivityChipHtml(stateKey) {
+  const info = connectivityStateInfo(stateKey);
+  return `<span class="state connectivity-chip ${info.cls}" data-state="${esc(
+    stateKey || "unknown"
+  )}">${esc(info.text)}</span>`;
+}
+
+function resetConnectivity() {
+  if (els.connectivityMethod) {
+    els.connectivityMethod.textContent = "";
+    els.connectivityMethod.hidden = true;
+  }
+  if (els.connectivityBody) {
+    els.connectivityBody.innerHTML = `<p class="empty-note">${esc(CONNECTIVITY_EMPTY_TEXT)}</p>`;
+  }
+}
+
+function connectivityHoldoverHtml(mobile, power) {
+  const remLow = mobile.remaining_low_minutes;
+  const remHigh = mobile.remaining_high_minutes;
+  const hasRemaining =
+    remLow !== null &&
+    remLow !== undefined &&
+    remHigh !== null &&
+    remHigh !== undefined;
+
+  if (!hasRemaining) {
+    const label = power && power.active ? "Unknown" : "Not discharging";
+    return `<p class="connectivity-holdover-empty">Tower battery holdover: ${esc(label)}</p>`;
+  }
+
+  const highBound = Number(mobile.holdover_high_minutes) || 720;
+  const elapsedRaw =
+    mobile.elapsed_minutes !== null && mobile.elapsed_minutes !== undefined
+      ? mobile.elapsed_minutes
+      : power && power.elapsed_minutes;
+  const elapsed = Math.max(0, Number(elapsedRaw) || 0);
+  const ratio = Math.min(1, Math.max(0, elapsed / highBound));
+  const info = connectivityStateInfo(mobile.state);
+  const rangeText = `${formatDuration(remLow)} to ${formatDuration(remHigh)} left`;
+  const elapsedText = `Elapsed ${formatDuration(elapsed)} of ${formatDuration(highBound)}`;
+
+  return `<div class="connectivity-holdover">
+    <div class="bar holdover-bar">
+      <span class="bar-label">${esc(elapsedText)}</span>
+      <span class="bar-track" aria-hidden="true">
+        <span class="bar-fill ${info.barCls}" style="transform: scaleX(${ratio.toFixed(3)})"></span>
+      </span>
+      <span class="bar-value">${esc(rangeText)}</span>
+    </div>
+  </div>`;
+}
+
+function renderConnectivity(payload) {
+  if (!els.connectivityBody) {
+    return;
+  }
+  if (!payload || typeof payload !== "object") {
+    resetConnectivity();
+    return;
+  }
+
+  if (els.connectivityMethod) {
+    const methodText = typeof payload.method === "string" ? payload.method.trim() : "";
+    els.connectivityMethod.textContent = methodText;
+    els.connectivityMethod.hidden = !methodText;
+  }
+
+  const power = payload.power || {};
+  const fixed = payload.fixed_line || {};
+  const mobile = payload.mobile || {};
+
+  if (!power.active) {
+    const unknownUncollected =
+      fixed.state === "unknown" &&
+      mobile.state === "unknown" &&
+      typeof payload.note === "string" &&
+      payload.note.trim();
+    const emptyLine = unknownUncollected ? payload.note.trim() : CONNECTIVITY_EMPTY_TEXT;
+    els.connectivityBody.innerHTML = `<p class="empty-note">${esc(emptyLine)}</p>`;
+    return;
+  }
+
+  const fixedService = fixed.service ? `Fixed line (${fixed.service})` : "Fixed line (nbn)";
+  const fixedSourceLabel = fixed.holdover_minutes
+    ? "Source: nbn battery backup"
+    : "Source: nbn power blackout";
+  const fixedSourceHtml = fixed.source
+    ? `<p class="connectivity-sources"><a href="${esc(
+        fixed.source
+      )}" target="_blank" rel="noreferrer">${esc(fixedSourceLabel)}</a></p>`
+    : "";
+
+  const mobileSources = Array.isArray(mobile.sources) ? mobile.sources.filter(Boolean) : [];
+  const mobileSourceLinks = mobileSources
+    .map((url, idx) => {
+      const label = idx === 0 ? "Telstra tower backup" : "Mobile Network Hardening Program";
+      return `<a href="${esc(url)}" target="_blank" rel="noreferrer">${esc(label)}</a>`;
+    })
+    .join(" · ");
+  const mobileSourcesHtml = mobileSourceLinks
+    ? `<p class="connectivity-sources">Sources: ${mobileSourceLinks}</p>`
+    : "";
+  const handsetHtml = mobile.note
+    ? `<p class="connectivity-handset">${esc(mobile.note)}</p>`
+    : "";
+
+  const actions = Array.isArray(payload.actions)
+    ? [...payload.actions]
+        .sort((a, b) => (Number(a.priority) || 0) - (Number(b.priority) || 0))
+        .slice(0, 4)
+    : [];
+  const actionsHtml =
+    actions.length > 0
+      ? `<div class="connectivity-actions-wrap">
+          <h3 class="connectivity-subhead">Recommended actions</h3>
+          <ol class="connectivity-actions">${actions
+            .map((item) => `<li>${esc(item.text)}</li>`)
+            .join("")}</ol>
+        </div>`
+      : "";
+
+  const noteHtml =
+    typeof payload.note === "string" && payload.note.trim()
+      ? `<p class="connectivity-note">${esc(payload.note.trim())}</p>`
+      : "";
+
+  els.connectivityBody.innerHTML = `<div class="connectivity-rows">
+    <article class="connectivity-row">
+      <div class="connectivity-row-head">
+        <h3 class="connectivity-service">${esc(fixedService)}</h3>
+        ${connectivityChipHtml(fixed.state)}
+      </div>
+      <p class="connectivity-detail">${esc(fixed.label || "")}</p>
+      ${fixedSourceHtml}
+    </article>
+    <article class="connectivity-row">
+      <div class="connectivity-row-head">
+        <h3 class="connectivity-service">Mobile</h3>
+        ${connectivityChipHtml(mobile.state)}
+      </div>
+      <p class="connectivity-detail">${esc(mobile.label || "")}</p>
+      ${connectivityHoldoverHtml(mobile, power)}
+      ${handsetHtml}
+      ${mobileSourcesHtml}
+    </article>
+  </div>${actionsHtml}${noteHtml}`;
+}
+
+async function loadConnectivity(postcode) {
+  if (!els.connectivityBody) {
+    return;
+  }
+  const reqId = ++connectivityRequestId;
+  const hasBattery = Boolean(els.batteryToggle && els.batteryToggle.checked);
+  const query = `/api/connectivity?postcode=${encodeURIComponent(postcode)}${
+    hasBattery ? "&battery=1" : ""
+  }`;
+  try {
+    const resp = await fetch(query);
+    const payload = await resp.json();
+    if (reqId !== connectivityRequestId) {
+      return;
+    }
+    if (!resp.ok) {
+      if (els.connectivityMethod) {
+        els.connectivityMethod.textContent = "";
+        els.connectivityMethod.hidden = true;
+      }
+      els.connectivityBody.innerHTML = `<p class="connectivity-error">${esc(
+        payload.error || `Connectivity check is unavailable (HTTP ${resp.status}).`
+      )}</p>`;
+      return;
+    }
+    renderConnectivity(payload);
+  } catch {
+    if (reqId !== connectivityRequestId) {
+      return;
+    }
+    if (els.connectivityMethod) {
+      els.connectivityMethod.textContent = "";
+      els.connectivityMethod.hidden = true;
+    }
+    els.connectivityBody.innerHTML = `<p class="connectivity-error">Connectivity check is not available right now.</p>`;
+  }
+}
+
 async function runLookup(postcode, updateHash = true) {
   const cleaned = String(postcode || "").trim();
   if (!/^\d{4}$/.test(cleaned)) {
@@ -806,14 +1020,20 @@ async function runLookup(postcode, updateHash = true) {
     renderPlannedOutages(payload);
     currentPostcode = cleaned;
     syncWatchControls();
+    resetConnectivity();
     await loadEstimates(payload);
     await loadHistory(cleaned);
+    await loadConnectivity(cleaned);
   } catch (err) {
     showFormError(`Could not reach the local outwatch server: ${err.message}`);
   }
 }
 
 async function init() {
+  if (els.batteryToggle) {
+    els.batteryToggle.checked = false;
+  }
+  resetConnectivity();
   try {
     const [healthResp, covResp] = await Promise.all([fetch("/api/health"), fetch("/api/coverage")]);
     if (healthResp.ok) {
@@ -884,5 +1104,13 @@ els.watchList.addEventListener("click", (event) => {
     removeWatch(button);
   }
 });
+
+if (els.batteryToggle) {
+  els.batteryToggle.addEventListener("change", () => {
+    if (currentPostcode) {
+      loadConnectivity(currentPostcode);
+    }
+  });
+}
 
 init();

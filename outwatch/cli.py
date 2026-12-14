@@ -1,4 +1,4 @@
-"""Command-line interface for outwatch collect, serve, history, watch, digest, calendar."""
+"""CLI for outwatch collect, serve, history, connectivity, watch, digest, calendar."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from outwatch.postcodes import is_valid_postcode
 from outwatch.server import (
     ServerContext,
     build_calendar_payload,
+    build_connectivity_payload,
     build_history_payload,
     create_server,
     planned_outages_for_postcode,
@@ -360,6 +361,84 @@ def run_history(
     return 0
 
 
+def run_connectivity(
+    store: OutageStore,
+    postcode: str,
+    has_battery_backup: bool = False,
+    as_json: bool = False,
+    *,
+    now: datetime | None = None,
+    stream: Any = None,
+) -> int:
+    """Print fixed-line nbn and mobile connectivity assessment as text or JSON."""
+    out_stream = stream if stream is not None else sys.stdout
+    cleaned_pc = str(postcode or "").strip()
+    if not is_valid_postcode(cleaned_pc):
+        print("Invalid postcode: must be four digits (e.g. 3082).", file=sys.stderr)
+        return 1
+
+    ref_now = ensure_aware(now)
+    ctx = ServerContext(store=store, now_fn=lambda: ref_now)
+    try:
+        payload = build_connectivity_payload(
+            ctx,
+            postcode=cleaned_pc,
+            has_battery_backup=has_battery_backup,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if as_json:
+        print(
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            file=out_stream,
+        )
+        return 0
+
+    power = payload["power"]
+    fixed = payload["fixed_line"]
+    mobile = payload["mobile"]
+    if power["active"]:
+        if power["elapsed_minutes"] is not None:
+            power_text = (
+                f"out ({power['outages']} active unplanned, "
+                f"{power['elapsed_minutes']} min elapsed)"
+            )
+        else:
+            power_text = (
+                f"out ({power['outages']} active unplanned, start time unknown)"
+            )
+    else:
+        power_text = "no active unplanned outage"
+
+    rem_low = mobile["remaining_low_minutes"]
+    rem_high = mobile["remaining_high_minutes"]
+    if rem_low is not None and rem_high is not None:
+        range_text = f"{rem_low} to {rem_high} min"
+    elif not power["active"]:
+        range_text = (
+            f"not discharging (tower backup "
+            f"{mobile['holdover_low_minutes']} to {mobile['holdover_high_minutes']} min)"
+        )
+    else:
+        range_text = "unknown"
+
+    lines = [
+        f"Postcode: {payload['postcode']} ({payload['state']})",
+        f"Power: {power_text}",
+        f"Fixed line ({fixed['service']}): {fixed['state']} - {fixed['label']}",
+        f"Mobile: {mobile['state']} - {mobile['label']}",
+        f"Mobile remaining: {range_text}",
+    ]
+    for action in payload["actions"]:
+        lines.append(f"Action {action['priority']}: {action['text']}")
+    if payload.get("note"):
+        lines.append(f"Note: {payload['note']}")
+    print("\n".join(lines), file=out_stream)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -595,6 +674,34 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_DB_PATH,
         help="SQLite database path (default: data/outwatch.db).",
     )
+
+    connectivity_cmd = sub.add_parser(
+        "connectivity",
+        help="Check fixed-line nbn and mobile backup status during a power outage.",
+    )
+    connectivity_cmd.add_argument(
+        "--postcode",
+        type=str,
+        required=True,
+        help="Four-digit Australian postcode.",
+    )
+    connectivity_cmd.add_argument(
+        "--battery",
+        action="store_true",
+        help="Declare an nbn battery backup or UPS at the premises.",
+    )
+    connectivity_cmd.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Print the connectivity JSON payload instead of plain text.",
+    )
+    connectivity_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
     return parser
 
 
@@ -670,6 +777,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.suburb,
             args.days,
             bool(args.as_json),
+        )
+
+    if args.command == "connectivity":
+        store = OutageStore(db_path=args.db)
+        return run_connectivity(
+            store,
+            args.postcode,
+            has_battery_backup=bool(args.battery),
+            as_json=bool(args.as_json),
         )
 
     return 2
