@@ -21,6 +21,7 @@ from outwatch.server import (
     ServerContext,
     build_calendar_payload,
     build_connectivity_payload,
+    build_continuity_payload,
     build_history_payload,
     create_server,
     planned_outages_for_postcode,
@@ -439,6 +440,117 @@ def run_connectivity(
     return 0
 
 
+def run_continuity(
+    store: OutageStore,
+    postcode: str,
+    preset: str = "generic",
+    stock: str | None = None,
+    as_json: bool = False,
+    *,
+    now: datetime | None = None,
+    stream: Any = None,
+) -> int:
+    """Print small-business continuity plan as plain text or JSON."""
+    out_stream = stream if stream is not None else sys.stdout
+    ref_now = ensure_aware(now)
+    ctx = ServerContext(store=store, now_fn=lambda: ref_now)
+    try:
+        payload = build_continuity_payload(
+            ctx,
+            postcode=postcode,
+            preset=preset,
+            stock=stock,
+        )
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+    if as_json:
+        print(
+            json.dumps(payload, indent=2, ensure_ascii=False),
+            file=out_stream,
+        )
+        return 0
+
+    mode_labels = {
+        "active": "Power is out now",
+        "scheduled": "Planned interruption ahead",
+        "clear": "No outage on record",
+    }
+    mode_label = mode_labels.get(payload["mode"], str(payload["mode"]))
+
+    power = payload["power"]
+    if power["active"]:
+        if power["elapsed_minutes"] is not None:
+            elapsed_label = format_duration(power["elapsed_minutes"])
+            power_line = (
+                f"Power: out for {elapsed_label} "
+                f"({power['outages']} active unplanned)"
+            )
+        else:
+            power_line = (
+                f"Power: state unknown ({power['outages']} active unplanned)"
+            )
+    else:
+        power_line = "Power: on"
+
+    clock = payload["outage_clock"]
+    if clock["median_minutes"] is not None:
+        median_label = format_duration(clock["median_minutes"])
+        clock_line = (
+            f"Typical completed outage here: {median_label}, "
+            f"{clock['confidence_label']}"
+        )
+    else:
+        clock_line = (
+            "Typical completed outage here: no completed outages on record"
+        )
+
+    postcode_out = payload["postcode"]
+    state_out = payload["state"]
+    preset_label = payload["business"]["label"]
+    lines = [
+        f"Continuity plan for {postcode_out} ({state_out}), preset {preset_label}",
+        f"Mode: {mode_label}",
+        power_line,
+        clock_line,
+    ]
+    for asset in payload["assets"]:
+        label = str(asset["label"])
+        value = float(asset["value_aud"])
+        hold_label = asset["hold_label"] or "Unknown"
+        fails_label = asset["fails_in_label"] or "Unknown"
+        state_label = asset["state_label"] or "Unknown"
+        lines.append(
+            f"{label:<34} {value:>9.2f} AUD  holds {hold_label:<9} "
+            f"fails in {fails_label:<12} {state_label}"
+        )
+
+    risk = payload["risk"]
+    risk_buckets = (
+        ("value_lost_aud", "Past the limit"),
+        ("value_at_risk_aud", "At the limit"),
+        ("value_unquantified_aud", "No published hold time"),
+        ("value_projected_aud", "At stake at the local median"),
+    )
+    lines.append("")
+    lines.append("Value at risk")
+    for key, bucket_label in risk_buckets:
+        bucket_val = float(risk[key])
+        if bucket_val > 0:
+            lines.append(f"  {bucket_label}: {bucket_val:.2f} AUD")
+
+    lines.append("")
+    lines.append("Actions")
+    for i, action in enumerate(payload["actions"], start=1):
+        lines.append(f"  {i}. {action['text']}")
+
+    lines.append("")
+    lines.append(str(payload["note"]))
+    print("\n".join(lines), file=out_stream)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the top-level CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -702,6 +814,41 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_DB_PATH,
         help="SQLite database path (default: data/outwatch.db).",
     )
+
+    continuity_cmd = sub.add_parser(
+        "continuity",
+        help="Build a small business continuity plan for a power cut.",
+    )
+    continuity_cmd.add_argument(
+        "--postcode",
+        type=str,
+        required=True,
+        help="Four-digit Australian postcode.",
+    )
+    continuity_cmd.add_argument(
+        "--preset",
+        type=str,
+        default="generic",
+        help="Business preset id (default: generic).",
+    )
+    continuity_cmd.add_argument(
+        "--stock",
+        type=str,
+        default=None,
+        help="Comma-separated asset_id:aud stock entries.",
+    )
+    continuity_cmd.add_argument(
+        "--json",
+        action="store_true",
+        dest="as_json",
+        help="Print the continuity JSON payload instead of plain text.",
+    )
+    continuity_cmd.add_argument(
+        "--db",
+        type=Path,
+        default=DEFAULT_DB_PATH,
+        help="SQLite database path (default: data/outwatch.db).",
+    )
     return parser
 
 
@@ -785,6 +932,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             store,
             args.postcode,
             has_battery_backup=bool(args.battery),
+            as_json=bool(args.as_json),
+        )
+
+    if args.command == "continuity":
+        store = OutageStore(db_path=args.db)
+        return run_continuity(
+            store,
+            args.postcode,
+            preset=args.preset,
+            stock=args.stock,
             as_json=bool(args.as_json),
         )
 

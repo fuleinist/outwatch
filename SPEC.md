@@ -1,4 +1,4 @@
-# outwatch — SPEC
+﻿# outwatch â€” SPEC
 
 One normalised Australian power outage feed. Enter a postcode and see the live outages
 on your distribution network, with the last update time and an honest "unknown" state
@@ -149,7 +149,7 @@ SQLite file `data/outwatch.db`, with:
 
 - `snapshots(id INTEGER PK, network_id TEXT, fetched_at TEXT, ok INTEGER, error TEXT,
   raw_sha256 TEXT, record_count INTEGER)`
-- `outages(snapshot_id INTEGER, payload TEXT)` — normalised record JSON per row.
+- `outages(snapshot_id INTEGER, payload TEXT)` â€” normalised record JSON per row.
 - `postcodes(postcode TEXT, suburb TEXT, network_name TEXT, state TEXT)`.
 
 Keep the last 30 snapshots per network. Delete older rows on each collect.
@@ -162,14 +162,14 @@ the static, inspectable copy the UI can fall back to. Path is configurable for t
 The server is Python 3.12 standard library only: `http.server.ThreadingHTTPServer` plus
 `json`. No third-party packages. Bind `127.0.0.1` by default, `--host` and `--port` flags.
 
-- `GET /api/health` → `{"ok": true, "version": "0.1.0", "now": "<iso>"}`
-- `GET /api/coverage` → `{"networks": [{"id", "name", "states", "status", "fetched_at",
+- `GET /api/health` â†’ `{"ok": true, "version": "0.1.0", "now": "<iso>"}`
+- `GET /api/coverage` â†’ `{"networks": [{"id", "name", "states", "status", "fetched_at",
   "age_seconds", "record_count", "source_url", "note"}]}`
-- `GET /api/lookup?postcode=3082` →
+- `GET /api/lookup?postcode=3082` â†’
   `{"postcode", "state", "networks": [{"id", "name", "collected": bool, "status"}],
   "outages": [Outage], "fetched_at", "age_seconds", "state", "warnings": [str]}`
-- `GET /api/outages?network=ausnet` → `{"network", "state", "fetched_at", "outages"}`
-- `GET /api/snapshots?network=ausnet&limit=10` → recent snapshot metadata.
+- `GET /api/outages?network=ausnet` â†’ `{"network", "state", "fetched_at", "outages"}`
+- `GET /api/snapshots?network=ausnet&limit=10` â†’ recent snapshot metadata.
 - Static files from `static/`. `GET /` serves `static/index.html`.
 
 Errors: 400 for a bad postcode (not four digits) or unknown network, 404 for an unknown
@@ -884,3 +884,413 @@ Tier B stays. One new supporting card after `Suburb outage history`, heading
 12. The visual gate passes at tier B and `docs/screenshots/` gains a fresh capture.
 13. Every number in the payload traces to a key in `SOURCES`.
 14. No fabricated carrier outage and no invented protection window.
+
+## 17. Small business continuity plan (outageproof)
+
+Question: "the power is out, or will go out on Thursday, so what do I do with my stock,
+in what order, and what will it cost?"
+
+A household can wait out a power cut. A small business cannot. A cafe loses its chilled
+display in four hours. A butcher loses a cold room. A pharmacy loses a vaccine fridge.
+The owner needs a countdown and a decision, not an article.
+
+This section reuses three records that outwatch already holds: the active unplanned
+outage, the planned interruptions for the next 14 days, and the completed outage
+durations for the suburb. It adds one thing: the owner's own equipment and stock values.
+
+### 17.1 Honesty rule (read this first)
+
+The hold times are published food-safety rules, not measurements of this business. The
+plan states the rule, the source URL, and the assumption. It never presents a countdown
+as a temperature reading.
+
+- Never invent a loss probability. The plan reports value at risk, not expected loss.
+- Never invent a hold time. An asset with no published hold time reports `unknown`, and
+  its value goes into a separate bucket. It does not disappear.
+- Never claim the food is still safe. After the hold time the plan says discard.
+- Every hold time carries a `source` URL from the `SOURCES` table.
+
+At build time the handoff must verify each URL. The confirmed 200 set is:
+`foodstandards.gov.au/food-standards-code`, `foodauthority.nsw.gov.au` (root),
+`healthdirect.gov.au/food-safety`, and the health.gov.au Strive for 5 page.
+`foodsafety.gov/food-safety-charts/food-safety-during-power-outage` answers a script
+with 403. That is a bot wall on a published page. Keep it as the freezer source and say
+so in the README limits.
+
+### 17.2 Module `outwatch/continuity.py`
+
+No third-party package. The module is pure. It never reads the clock, never opens a
+socket, and never touches the store.
+
+```
+HOLD_MINUTES = {
+    "chilled_display": 240,      # 2 hour / 4 hour rule
+    "cold_room": 240,            # same rule, applied to the food
+    "freezer_full": 2880,        # 48 h
+    "freezer_half": 1440,        # 24 h
+    "hot_holding": 240,          # 2 hour / 4 hour rule
+    "medicine_fridge": None,     # no published hold time, see 17.5
+    "pos": 0,                    # direct power dependency
+    "it_uplink": 0,              # direct power dependency
+    "lights": 0,                 # direct power dependency
+    "security_alarm": 0,         # direct power dependency
+}
+
+SOURCES = {
+    "fsanz_code": "https://www.foodstandards.gov.au/food-standards-code",
+    "nsw_food": "https://www.foodauthority.nsw.gov.au/",
+    "healthdirect": "https://www.healthdirect.gov.au/food-safety",
+    "freezer": "https://www.foodsafety.gov/food-safety-charts/food-safety-during-power-outage",
+    "vaccine": "https://www.health.gov.au/resources/publications/national-vaccine-storage-guidelines-strive-for-5",
+}
+```
+
+`ASSETS` is an ordered dict of asset definitions. Each entry has:
+
+- `id`, `label`, `category` (`cold_chain` or `dependency`), `hold_minutes`,
+  `source_key`, `rule` (one short sentence), `note` (optional short sentence).
+
+Labels and rules:
+
+| id | label | category | hold | rule |
+|---|---|---|---|---|
+| `chilled_display` | Chilled display | cold_chain | 240 | Above 5 Â°C for more than 4 hours, discard the food. |
+| `cold_room` | Cold room | cold_chain | 240 | Above 5 Â°C for more than 4 hours, discard the food. |
+| `freezer_full` | Freezer, full | cold_chain | 2880 | A full freezer holds about 48 hours if the door stays shut. |
+| `freezer_half` | Freezer, half full | cold_chain | 1440 | A half full freezer holds about 24 hours if the door stays shut. |
+| `hot_holding` | Hot holding | cold_chain | 240 | Below 60 Â°C for more than 4 hours, discard the food. |
+| `medicine_fridge` | Medicine fridge | cold_chain | None | No published hold time. Keep the door shut and call the supplier. |
+| `pos` | Point of sale and card terminal | dependency | 0 | The terminal stops when the power stops. |
+| `it_uplink` | Internet and phone line | dependency | 0 | The service stops when the premises power stops. |
+| `lights` | Lighting | dependency | 0 | The lights stop when the power stops. |
+| `security_alarm` | Security alarm | dependency | 0 | Check the alarm after the power returns. |
+
+`PRESETS` maps a preset id to a label and an ordered asset list:
+
+| preset | label | assets |
+|---|---|---|
+| `generic` | Generic small business | `chilled_display`, `freezer_half`, `pos` |
+| `cafe` | Cafe or restaurant | `chilled_display`, `freezer_half`, `hot_holding`, `pos`, `lights` |
+| `bakery` | Bakery | `chilled_display`, `freezer_full`, `hot_holding`, `pos`, `lights` |
+| `butcher` | Butcher | `cold_room`, `chilled_display`, `freezer_full`, `pos` |
+| `grocer` | Grocer | `chilled_display`, `freezer_full`, `pos` |
+| `pharmacy` | Pharmacy | `chilled_display`, `medicine_fridge`, `pos` |
+| `office` | Office | `it_uplink`, `pos`, `lights` |
+
+The preset only supplies default lines. A stock entry for an asset outside the preset
+adds that line. An unknown asset id is an error.
+
+Main entry point:
+
+```
+assess_continuity(
+    *,
+    postcode: str,
+    state: str,
+    preset: str,
+    stock: dict[str, float],
+    outages: list[dict],
+    planned: list[dict],
+    history_totals: dict | None,
+    now: datetime,
+) -> dict
+```
+
+Rules:
+
+- `outages` holds normalised outage records, the same shape the lookup route returns.
+  Only `kind == "unplanned"` records count. A planned record never sets the mode.
+- `planned` holds planned records from `planned_outages_for_postcode`. The first record
+  whose start is at or after `now` sets `next_planned`. The list is already sorted.
+- `history_totals` is the `totals` block from `suburb_history`. It may be `None`.
+- `stock` maps an asset id to a non-negative value in AUD. A missing asset has value 0.
+- `now` must be timezone-aware. A naive value is treated as UTC.
+
+### 17.3 Mode
+
+| Condition | `mode` |
+|---|---|
+| One or more active unplanned outages | `active` |
+| No active unplanned outage and a planned start in the future | `scheduled` |
+| Neither | `clear` |
+
+`active` wins over `scheduled`. A business cannot prepare for Thursday while it has no
+power today.
+
+`power` block, always present:
+
+```
+{"active": bool, "outages": int, "started_at": str|null,
+ "elapsed_minutes": int|null, "estimated_restore_at": str|null}
+```
+
+`elapsed_minutes` is `now` minus the earliest parseable `started_at`, in whole minutes,
+floored at 0. A missing or unparseable start makes it null.
+
+`next_planned` block, or null:
+
+```
+{"starts_at": str, "ends_at": str|null, "minutes_to_start": int, "summary": str}
+```
+
+`minutes_to_start` is floored at 0. `summary` is `ics.summary_text(record)`.
+
+### 17.4 Per-asset state
+
+For `active` mode, `fails_in_minutes = hold_minutes - elapsed_minutes`.
+For `scheduled` mode, `fails_in_minutes = minutes_to_start + hold_minutes`.
+For `clear` mode, `fails_in_minutes = hold_minutes`.
+
+`hold_minutes` may be null. Then `fails_in_minutes` is null.
+
+Cold-chain state:
+
+| Condition | `state` | `state_label` |
+|---|---|---|
+| `hold_minutes` is null | `unknown` | `No published hold time` |
+| `active` mode, start time unknown | `unknown` | `Start time missing` |
+| `fails_in_minutes` > 0 and no published planned duration | `safe` | `Safe for now` |
+| `fails_in_minutes` == 0 | `at_risk` | `At the limit` |
+| `fails_in_minutes` < 0 | `lost` | `Past the limit, discard` |
+
+`fails_in_minutes` is always the time until the asset passes its limit. In `scheduled`
+mode that value is positive for every known hold, because the power is still on. A
+positive value alone would leave `at_risk` unreachable before the event. So in
+`scheduled` mode a cold-chain line is `at_risk` when the planned record publishes an
+`ends_at` and the published duration is at least the hold time. Otherwise it is `safe`.
+The state then answers "will this survive the planned interruption".
+`fails_in_minutes` still answers "when does it pass the limit".
+
+Dependency state, where `hold_minutes` is 0:
+
+| Condition | `state` | `state_label` |
+|---|---|---|
+| `mode` is `active` | `off` | `Off` |
+| `mode` is not `active` | `on` | `On` |
+
+A dependency asset ignores `fails_in_minutes` for its state. Keep the field, set it to 0
+in `active` mode and to `hold` (0) otherwise.
+
+Every asset line carries: `id`, `label`, `category`, `value_aud`, `hold_minutes`,
+`hold_label`, `fails_in_minutes`, `fails_in_label`, `state`, `state_label`, `rule`,
+`source`.
+
+A dependency line carries `source: null`. Its stop is a wiring fact, not a published hold
+time, so it must not cite a food-safety page. Every cold-chain line carries a URL from
+`SOURCES`. That split is what acceptance criterion 19 checks.
+
+`hold_label` and `fails_in_label` use `format_duration` from `outwatch.estimate`. A null
+value gives `Unknown`. A negative value is written with a leading minus, using the
+absolute value for the rest of the label.
+
+### 17.5 Risk block
+
+```
+{
+  "value_lost_aud": 0,
+  "value_at_risk_aud": 2400.0,
+  "value_unquantified_aud": 1800.0,
+  "value_projected_aud": 4200.0,
+  "currency": "AUD",
+  "basis": "Owner-declared stock values. No loss probability is modelled."
+}
+```
+
+- `value_lost_aud` sums `value_aud` where `state` is `lost`.
+- `value_at_risk_aud` sums `value_aud` where `state` is `at_risk`.
+- `value_unquantified_aud` sums `value_aud` where `state` is `unknown`. This bucket keeps
+  the medicine fridge visible instead of hiding it.
+- `value_projected_aud` sums `value_aud` where `hold_minutes` is not null and
+  `history_totals["median_minutes"]` is not null and the median exceeds `hold_minutes`.
+  It answers "what is at stake if this runs as long as the local median". It is 0 when
+  the history is missing or the confidence is `insufficient`.
+
+All four are floats rounded to 2 decimals.
+
+### 17.6 Actions
+
+`actions` is an ordered list of `{"priority": int, "when": str, "text": str, "why": str}`.
+`when` is one of `now`, `before_start`, `at_start`, `after`. Emit only the rules that
+fire. Sort by priority ascending, then keep the first 8.
+
+1. `medicine_fridge` present, any mode: priority 1, `now`:
+   `Do not throw out vaccines. Keep the door shut, label the stock and call your vaccine provider.`
+   Why: `No published hold time exists, so the supplier decides, not this tool.`
+2. `active` and any cold-chain `lost`: priority 1, `now`:
+   `Discard chilled food that has been above 5 Â°C for more than 4 hours. Do not taste it.`
+   Why: `2 hour / 4 hour rule.`
+3. `active` and any cold-chain `at_risk` or `lost`: priority 2, `now`:
+   `Keep every fridge and freezer door shut. Each opening loses the cold air you have left.`
+   Why: `The hold time assumes the door stays shut.`
+4. `active` and `pos` is `off`: priority 2, `now`:
+   `Card payments are down. Switch to cash, and write orders on paper.`
+   Why: `The terminal needs mains power.`
+5. `active` and any cold-chain `safe`: priority 3, `now`:
+   `Move the highest value chilled stock into the coldest unit you have.`
+   Why: `The coldest unit buys the most time.`
+6. `scheduled` and `minutes_to_start` <= 1440: priority 2, `before_start`:
+   `Chill the stock down now, and freeze water bottles for the display.`
+   Why: `A colder start buys the full hold time.`
+7. `scheduled` and `minutes_to_start` <= 120: priority 3, `before_start`:
+   `Stop chilled deliveries, and sell down the display.`
+   Why: `Stock you do not receive is stock you cannot lose.`
+8. `scheduled`, any: priority 4, `at_start`:
+   `Print this plan before the power goes off. The printer needs power too.`
+   Why: `The plan is useless on a dead screen.`
+9. `clear` and any cold-chain asset: priority 5, `now`:
+   `Check each fridge thermometer today, and write the reading on the plan.`
+   Why: `A plan is only useful when the baseline is known.`
+10. `clear`, any: priority 6, `now`:
+    `Keep one torch, one thermometer and a cash float on the premises.`
+    Why: `The three items the plan assumes.`
+
+An invalid or missing history never changes the action list. History only feeds the risk
+block and the note.
+
+### 17.7 Timeline
+
+`timeline` is an ordered list of `{"at_minutes": int, "at_label": str, "text": str}`.
+
+- `active`: start at `elapsed_minutes` with `text: "Now"`. Add one entry per cold-chain
+  asset with a known hold, at `elapsed_minutes + hold_minutes`, text
+  `f"{label}: past the limit"`. Sort ascending and keep the first 6.
+- `scheduled`: start at 0 with `text: "Now"`. Add one entry at `minutes_to_start` with
+  `text: "Power off"`. Add one entry per cold-chain asset with a known hold, at
+  `minutes_to_start + hold_minutes`. Sort ascending and keep the first 8.
+- `clear`: empty list.
+
+`at_label` is `format_duration(at_minutes)`.
+
+### 17.8 Payload
+
+```
+{
+  "postcode": "3082",
+  "state": "VIC",
+  "generated_at": "<iso>",
+  "sample_data": false,
+  "mode": "active",
+  "method": "Hold times are published food-safety rules. Stock values are yours.",
+  "business": {"preset": "cafe", "label": "Cafe or restaurant", "assets": 5},
+  "preset_assets": [{"id": "chilled_display", "label": "Chilled display"}],
+  "power": {...},
+  "next_planned": {...} | null,
+  "outage_clock": {
+    "median_minutes": 190,
+    "p90_minutes": 400,
+    "confidence": "ok",
+    "confidence_label": "Typical duration from 12 completed outages",
+    "window_days": 365
+  },
+  "assets": [...],
+  "risk": {...},
+  "actions": [...],
+  "timeline": [...],
+  "sources": {"<key>": "<url>"},
+  "note": "<one sentence>"
+}
+```
+
+`outage_clock` is null-valued when `history_totals` is missing:
+`{"median_minutes": null, "p90_minutes": null, "confidence": "insufficient",
+"confidence_label": "No completed outages on record", "window_days": 365}`.
+
+`preset_assets` lists every asset id and label of the chosen preset, in preset order. The
+UI builds one value input per entry without a second route.
+
+`note` is one sentence. It names the postcode, the mode, and the largest exposure.
+Examples:
+
+- active: `Postcode 3082 has no power for 185 minutes. 2400 dollars of chilled stock is past its limit.`
+- scheduled: `Postcode 3082 has a planned interruption in 3 days. 1800 dollars of frozen stock is exposed.`
+- clear: `Postcode 3082 has no outage on record. The typical completed outage here lasts 3 hours 10 minutes.`
+
+Write money as a plain number and the word dollars. Do not embed a currency symbol in a
+sentence that may be read aloud.
+
+### 17.9 API
+
+`GET /api/continuity?postcode=3082[&preset=cafe][&stock=chilled_display:2400,freezer_half:1800]`
+
+- An invalid postcode returns 400 `{"error": "Invalid postcode"}`.
+- An unknown preset returns 400 `{"error": "Unknown preset: <value>"}`.
+- A malformed stock entry returns 400 `{"error": "Invalid stock entry: <token>"}`.
+  A token is malformed when it has no colon, when the asset id is unknown, when the value
+  is not a number, or when the value is negative or above 1,000,000.
+- `preset` defaults to `generic`. An empty value is `generic`.
+- `stock` defaults to an empty map. Whitespace around tokens is ignored. A repeated asset
+  keeps the last value.
+- The handler calls `build_lookup_payload` once, `planned_outages_for_postcode` once, and
+  `build_history_payload` once with `days=365`. It makes no network call.
+- A postcode on a network that outwatch does not collect returns 200. `mode` is `clear`,
+  `outage_clock.median_minutes` is null, and the note names the missing network.
+- Register the route in `do_GET` next to `/api/connectivity`.
+
+`build_continuity_payload(ctx, postcode, preset, stock) -> dict` raises `ValueError` for
+each 400 case, so the handler answers 400 with the message.
+
+### 17.10 CLI
+
+`py -3 -m outwatch continuity --postcode 3082 [--preset cafe] [--stock "chilled_display:2400,freezer_half:1800"] [--json] [--db PATH]`
+
+- Text mode prints, in order: one header line with the postcode, state and preset, one
+  mode line, one power line, one clock line, then one aligned line per asset, then the
+  risk totals, then one numbered line per action, then the note.
+- A missing asset value prints `0` dollars, not `Unknown`.
+- `--json` prints the payload.
+- Exit 0 on success. Exit 1 on an invalid postcode, an unknown preset, or a malformed
+  stock entry. Write the reason to stderr.
+
+### 17.11 UI
+
+Tier B stays. One new supporting card after `Internet and phone`, heading
+`Business continuity`, with the method line under it in small text.
+
+- One preset select. It lists every `PRESETS` label, default `Generic small business`.
+- One number input per asset in the selected preset, labelled with the asset label and
+  the unit `AUD`. Changing the preset rebuilds the inputs and clears the values.
+- One primary button, `Build the plan`. It calls the route and renders the result.
+- The result shows: a mode chip with a text label, the power line, the clock line, the
+  asset table, the risk line, and the action list.
+- The asset table has a header row: `Item`, `Value`, `Holds for`, `Fails in`, `State`.
+  Every row prints the state as text, never colour alone. On mobile the table stacks into
+  one block per asset.
+- The risk line prints all four buckets that are above zero, each with its label:
+  `Past the limit`, `At the limit`, `No published hold time`, `At stake at the local
+  median`. A bucket at zero is hidden.
+- One secondary link, `Print the one page plan`. It opens the print dialog. The print
+  stylesheet hides the rest of the page and prints the card at A4, one page.
+- The empty state, when `mode` is `clear`: `No outage on record for this postcode. This is
+  the standing plan.` The standing actions still show.
+- The card loads only when the button is pressed. It never blocks the lookup.
+- A failed call shows one inline error line and leaves the rest of the page usable.
+
+### 17.12 Acceptance criteria
+
+1. `py -3 -m unittest discover -s tests -v` passes, with at least 20 new tests.
+2. `assess_continuity` is pure. The same inputs return an equal payload twice.
+3. The cold-chain state table is asserted at all four states, for both `active` and
+   `scheduled` mode.
+4. A dependency asset reports `off` in `active` mode and `on` otherwise.
+5. `medicine_fridge` reports `unknown`, and its value lands in `value_unquantified_aud`.
+6. `value_projected_aud` is 0 when the history confidence is `insufficient`.
+7. A planned outage never sets `mode` to `active`.
+8. `active` beats `scheduled` when both are present.
+9. `stock` parsing rejects a missing colon, an unknown asset, a negative value, and a
+   value above 1,000,000.
+10. `GET /api/continuity?postcode=12` returns 400.
+11. `GET /api/continuity?postcode=3082&preset=nope` returns 400.
+12. `GET /api/continuity?postcode=3082&stock=pos:abc` returns 400.
+13. `GET /api/continuity?postcode=3082&preset=cafe` returns 200 with every key in 17.8.
+14. `py -3 -m outwatch continuity --postcode 3082 --preset cafe` exits 0 and prints both
+    the asset lines and the action list. `--json` prints valid JSON.
+15. An invalid postcode on the CLI exits 1.
+16. The UI builds a plan for a preset, shows the table, and shows the actions. No console
+    error. No horizontal overflow at 390 px.
+17. The print view fits one A4 page and hides the rest of the page.
+18. The visual gate passes at tier B, and `docs/screenshots/` gains a fresh capture.
+19. Every cold-chain hold time in the payload traces to a key in `SOURCES`. A dependency
+    line carries `source: null`.
+20. The README gains a `Business continuity` section and one new limits bullet.
+21. `preset_assets` lists every asset of the chosen preset, in preset order, with the
+    payload's asset lines using the same ids.

@@ -134,6 +134,24 @@
         </div>
       </section>
 
+      <section class="section card" id="continuity-card" aria-labelledby="continuity-heading">
+        <div class="section-head continuity-head">
+          <h2 class="section-title" id="continuity-heading">Business continuity</h2>
+          <p id="continuity-method" class="continuity-method" hidden></p>
+        </div>
+        <div class="continuity-controls">
+          <label class="continuity-field" for="continuity-preset">
+            <span>Business type</span>
+            <select id="continuity-preset"></select>
+          </label>
+          <div id="continuity-values" class="continuity-values"></div>
+          <button type="button" id="continuity-build" class="continuity-build">Build the plan</button>
+        </div>
+        <div id="continuity-body">
+          <p class="empty-note">Pick a business type, then build the plan.</p>
+        </div>
+      </section>
+
       <section class="section" aria-labelledby="freshness-heading">
         <div class="section-head">
           <h2 id="freshness-heading" class="section-title">Feed freshness</h2>
