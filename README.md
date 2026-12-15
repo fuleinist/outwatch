@@ -90,8 +90,19 @@ captures come from the sample-data snapshot, so the header carries the sample-da
 
 ![Internet and phone card at 390 px](docs/screenshots/connectivity-mobile.png)
 
+### Business continuity (power-cut plan)
+
+Cafe preset for postcode 3082 with 2400 dollars of chilled stock and 1800 dollars of
+frozen stock declared. The card shows one row per asset, the hold time, the countdown and
+the ranked actions.
+
+![Business continuity card for postcode 3082 with the cafe preset](docs/screenshots/continuity-desktop.png)
+
+![Business continuity card at 390 px](docs/screenshots/continuity-mobile.png)
+
 Visual gate: pass, tier B, 0 failures, 0 warnings, no console errors, no failed requests,
-no horizontal overflow at 1440x900 or 390x844. See
+no horizontal overflow at 1440x900 or 390x844. The continuity card prints on one A4 page
+with the controls hidden. See
 [docs/screenshots/manifest.json](docs/screenshots/manifest.json).
 
 ## Data sources
@@ -116,11 +127,26 @@ no horizontal overflow at 1440x900 or 390x844. See
 
 AusNet's Victorian postcode index (`https://outagetrackerservice.ausnetservices.com.au/api/v1/outages/postcodes`) is also stored in SQLite during live collection to distinguish Victorian distributors.
 
+## Business continuity
+
+A small business can build a one page plan for a power cut. The plan counts down each
+asset against its published hold time, totals the value at risk, and ranks the actions.
+
+```powershell
+py -3 -m outwatch continuity --postcode 3082 --preset cafe --stock "chilled_display:2400,freezer_half:1800"
+```
+
+The same plan is one card in the web UI, and it prints at A4.
+
 ## How it works
 
 1. **Collection (`outwatch collect`)** fetches each enabled adapter with `urllib.request` (20 s timeout, browser User-Agent, one retry on 5xx or timeout), parses local timestamps into ISO 8601 with explicit offsets (`Australia/Melbourne` for AusNet, upstream offsets for Western Power), and applies active/upcoming filters to drop historical, restored, cancelled, and off-map records.
 2. **Storage (`outwatch/store.py`)** writes a row to `snapshots` and normalised JSON rows to `outages` in `data/outwatch.db`, pruning older snapshots beyond 30 per network, and writes a static `data/latest.json` copy. If a fetch or parse fails, the error is recorded while reads continue serving the last good snapshot marked `unavailable`.
 3. **Serving (`outwatch serve`)** runs `http.server.ThreadingHTTPServer` bound to `127.0.0.1`. Request handlers never contact upstream networks; they read SQLite or fall back to `data/latest.json`.
+4. **Continuity (`outwatch continuity`, `GET /api/continuity`)** joins three records the
+   service already holds: the active outage, the planned interruptions and the suburb
+   duration history. It adds the owner's own stock values and the published food-safety
+   hold times.
 
 ### Planned interruptions to your calendar
 
@@ -150,6 +176,9 @@ The same data is served over HTTP. `GET`, `POST`, and `DELETE /api/watch` manage
 - Restoration estimates use completed AusNet incidents and episodes outwatch observed closing; fewer than 3 cases shows no number, only the sample count.
 - Suburb outage history covers only completed unplanned outages stored in the local archive (up to a 1,825-day window) and begins from when collection started.
 - There is no public per-postcode carrier outage feed, so the mobile connectivity state is an estimate from published tower battery ranges, not a live carrier measurement.
+- Business continuity uses published hold times, not a measurement of your fridges. It
+  reports value at risk, never a probability of loss. The medicine fridge has no published
+  hold time, so the plan asks you to call the supplier.
 - No push alerts, email notifications, street polygons, user accounts, or promised restoration times.
 
 ## License

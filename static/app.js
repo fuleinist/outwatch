@@ -43,6 +43,11 @@ const els = {
   connectivityMethod: document.getElementById("connectivity-method"),
   batteryToggle: document.getElementById("battery-toggle"),
   connectivityBody: document.getElementById("connectivity-body"),
+  continuityPreset: document.getElementById("continuity-preset"),
+  continuityValues: document.getElementById("continuity-values"),
+  continuityBuild: document.getElementById("continuity-build"),
+  continuityBody: document.getElementById("continuity-body"),
+  continuityMethod: document.getElementById("continuity-method"),
   footerBuild: document.getElementById("footer-build"),
 };
 
@@ -987,6 +992,246 @@ async function loadConnectivity(postcode) {
   }
 }
 
+const CONTINUITY_PRESETS = [
+  { id: "generic", label: "Generic small business" },
+  { id: "cafe", label: "Cafe or restaurant" },
+  { id: "bakery", label: "Bakery" },
+  { id: "butcher", label: "Butcher" },
+  { id: "grocer", label: "Grocer" },
+  { id: "pharmacy", label: "Pharmacy" },
+  { id: "office", label: "Office" },
+];
+
+const CONTINUITY_MODES = {
+  active: "Power is out now",
+  scheduled: "Planned interruption ahead",
+  clear: "No outage on record",
+};
+
+const CONTINUITY_STATE_CLASS = {
+  safe: "state-live",
+  on: "state-live",
+  at_risk: "state-warn",
+  lost: "state-out",
+  off: "state-out",
+  unknown: "state-muted",
+};
+
+let continuityRequestId = 0;
+let continuityLoadedPreset = null;
+
+function populateContinuityPresets() {
+  if (!els.continuityPreset || els.continuityPreset.options.length > 0) {
+    return;
+  }
+  els.continuityPreset.innerHTML = CONTINUITY_PRESETS.map(
+    (preset) => `<option value="${esc(preset.id)}">${esc(preset.label)}</option>`
+  ).join("");
+}
+
+function renderContinuityInputs(presetAssets) {
+  if (!els.continuityValues) {
+    return;
+  }
+  const items = Array.isArray(presetAssets) ? presetAssets : [];
+  els.continuityValues.innerHTML = items
+    .map((asset) => {
+      const inputId = `continuity-asset-${asset.id}`;
+      return `<label class="continuity-value-field" for="${esc(inputId)}">
+        <span>${esc(asset.label)} (AUD)</span>
+        <input
+          id="${esc(inputId)}"
+          type="number"
+          min="0"
+          step="10"
+          inputmode="decimal"
+          data-asset="${esc(asset.id)}"
+        >
+      </label>`;
+    })
+    .join("");
+}
+
+function collectContinuityStock() {
+  if (!els.continuityValues) {
+    return "";
+  }
+  const entries = [];
+  const inputs = els.continuityValues.querySelectorAll("input[data-asset]");
+  inputs.forEach((input) => {
+    const raw = String(input.value || "").trim();
+    if (!raw) {
+      return;
+    }
+    const id = input.dataset.asset;
+    if (id) {
+      entries.push(`${id}:${raw}`);
+    }
+  });
+  return entries.join(",");
+}
+
+function renderContinuity(payload) {
+  if (!els.continuityBody || !payload || typeof payload !== "object") {
+    return;
+  }
+
+  if (els.continuityMethod) {
+    const methodText = typeof payload.method === "string" ? payload.method.trim() : "";
+    els.continuityMethod.textContent = methodText;
+    els.continuityMethod.hidden = !methodText;
+  }
+
+  const modeKey = payload.mode || "clear";
+  const modeLabel = CONTINUITY_MODES[modeKey] || modeKey;
+  const modeCls =
+    modeKey === "active"
+      ? "state-out"
+      : modeKey === "scheduled"
+        ? "state-warn"
+        : "state-live";
+  const modeHtml = `<p class="continuity-mode-line">
+    <span class="state continuity-chip ${modeCls}" data-mode="${esc(modeKey)}">${esc(
+    modeLabel
+  )}</span>
+  </p>`;
+
+  const noteText = typeof payload.note === "string" ? payload.note.trim() : "";
+  const noteHtml = noteText ? `<p class="continuity-note">${esc(noteText)}</p>` : "";
+
+  const assets = Array.isArray(payload.assets) ? payload.assets : [];
+  const rowsHtml = assets
+    .map((asset) => {
+      const valueText = `${(Number(asset.value_aud) || 0).toFixed(2)} AUD`;
+      const holdText = asset.hold_label || "Unknown";
+      const failsText = asset.fails_in_label || "Unknown";
+      const stateLabel = asset.state_label || "Unknown";
+      const stateCls = CONTINUITY_STATE_CLASS[asset.state] || "state-muted";
+      return `<tr>
+        <td>${esc(asset.label || asset.id || "Unknown")}</td>
+        <td class="num">${esc(valueText)}</td>
+        <td class="cell-num">${esc(holdText)}</td>
+        <td class="cell-num">${esc(failsText)}</td>
+        <td><span class="state ${stateCls}">${esc(stateLabel)}</span></td>
+      </tr>`;
+    })
+    .join("");
+  const tableHtml = `<div class="continuity-table-wrap">
+    <table class="data-table continuity-table">
+      <thead>
+        <tr>
+          <th scope="col">Item</th>
+          <th scope="col" class="num">Value</th>
+          <th scope="col">Holds for</th>
+          <th scope="col">Fails in</th>
+          <th scope="col">State</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+  </div>`;
+
+  const risk = payload.risk || {};
+  const riskBuckets = [
+    { label: "Past the limit", value: Number(risk.value_lost_aud) || 0 },
+    { label: "At the limit", value: Number(risk.value_at_risk_aud) || 0 },
+    {
+      label: "No published hold time",
+      value: Number(risk.value_unquantified_aud) || 0,
+    },
+    {
+      label: "At stake at the local median",
+      value: Number(risk.value_projected_aud) || 0,
+    },
+  ].filter((bucket) => bucket.value > 0);
+  const riskHtml =
+    riskBuckets.length > 0
+      ? `<dl class="continuity-risk">${riskBuckets
+          .map(
+            (b) =>
+              `<div class="continuity-risk-row"><dt>${esc(b.label)}</dt>` +
+              `<dd>${esc(`${b.value.toFixed(2)} AUD`)}</dd></div>`
+          )
+          .join("")}</dl>`
+      : "";
+
+  const clock = payload.outage_clock || {};
+  const hasMedian =
+    typeof clock.median_minutes === "number" && Number.isFinite(clock.median_minutes);
+  const clockText = hasMedian
+    ? `Typical completed outage here: ${formatDuration(clock.median_minutes)}`
+    : clock.confidence_label || "No completed outages on record";
+  const clockHtml = `<p class="continuity-clock">${esc(clockText)}</p>`;
+
+  const actions = Array.isArray(payload.actions) ? payload.actions.slice(0, 8) : [];
+  const actionsHtml =
+    actions.length > 0
+      ? `<div class="continuity-actions-wrap">
+          <h3 class="continuity-subhead">Action list</h3>
+          <ol class="continuity-actions">${actions
+            .map((item) => `<li>${esc(item.text)}</li>`)
+            .join("")}</ol>
+        </div>`
+      : "";
+
+  const printHtml =
+    `<button type="button" class="continuity-print">Print the one page plan</button>`;
+
+  els.continuityBody.innerHTML =
+    `${modeHtml}${noteHtml}${tableHtml}${riskHtml}${clockHtml}${actionsHtml}${printHtml}`;
+
+  const printBtn = els.continuityBody.querySelector(".continuity-print");
+  if (printBtn) {
+    printBtn.addEventListener("click", () => {
+      window.print();
+    });
+  }
+}
+
+async function loadContinuity(postcode, { withStock = false } = {}) {
+  if (!els.continuityBody || !postcode) {
+    return;
+  }
+  const reqId = ++continuityRequestId;
+  const preset = (els.continuityPreset && els.continuityPreset.value) || "generic";
+  const stock = withStock ? collectContinuityStock() : "";
+  let query =
+    `/api/continuity?postcode=${encodeURIComponent(postcode)}` +
+    `&preset=${encodeURIComponent(preset)}`;
+  if (withStock && stock) {
+    query += `&stock=${encodeURIComponent(stock)}`;
+  }
+
+  try {
+    const resp = await fetch(query);
+    const payload = await resp.json();
+    if (reqId !== continuityRequestId) {
+      return;
+    }
+    if (!resp.ok) {
+      els.continuityBody.innerHTML = `<p class="continuity-error">${esc(
+        payload.error || `Continuity plan is unavailable (HTTP ${resp.status}).`
+      )}</p>`;
+      return;
+    }
+    const hasInputs = Boolean(
+      els.continuityValues && els.continuityValues.querySelector("input[data-asset]")
+    );
+    const responsePreset = (payload.business && payload.business.preset) || preset;
+    if (!hasInputs || continuityLoadedPreset !== responsePreset) {
+      renderContinuityInputs(payload.preset_assets || []);
+      continuityLoadedPreset = responsePreset;
+    }
+    renderContinuity(payload);
+  } catch {
+    if (reqId !== continuityRequestId) {
+      return;
+    }
+    els.continuityBody.innerHTML =
+      `<p class="continuity-error">Continuity plan is not available right now.</p>`;
+  }
+}
+
 async function runLookup(postcode, updateHash = true) {
   const cleaned = String(postcode || "").trim();
   if (!/^\d{4}$/.test(cleaned)) {
@@ -1024,6 +1269,7 @@ async function runLookup(postcode, updateHash = true) {
     await loadEstimates(payload);
     await loadHistory(cleaned);
     await loadConnectivity(cleaned);
+    await loadContinuity(cleaned, { withStock: false });
   } catch (err) {
     showFormError(`Could not reach the local outwatch server: ${err.message}`);
   }
@@ -1109,6 +1355,33 @@ if (els.batteryToggle) {
   els.batteryToggle.addEventListener("change", () => {
     if (currentPostcode) {
       loadConnectivity(currentPostcode);
+    }
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  populateContinuityPresets();
+});
+if (document.readyState !== "loading") {
+  populateContinuityPresets();
+}
+
+if (els.continuityPreset) {
+  els.continuityPreset.addEventListener("change", () => {
+    if (els.continuityValues) {
+      els.continuityValues.innerHTML = "";
+    }
+    continuityLoadedPreset = null;
+    if (currentPostcode) {
+      loadContinuity(currentPostcode, { withStock: false });
+    }
+  });
+}
+
+if (els.continuityBuild) {
+  els.continuityBuild.addEventListener("click", () => {
+    if (currentPostcode) {
+      loadContinuity(currentPostcode, { withStock: true });
     }
   });
 }

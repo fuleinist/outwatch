@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlparse
 
 from outwatch import __version__, ics
 from outwatch.connectivity import assess_connectivity
+from outwatch.continuity import PRESETS, assess_continuity, parse_stock
 from outwatch.estimate import build_summary, estimate_for_outage
 from outwatch.history import (
     DEFAULT_HISTORY_DAYS,
@@ -487,6 +488,92 @@ def build_connectivity_payload(
     }
 
 
+def build_continuity_payload(
+    ctx: ServerContext,
+    postcode: str,
+    preset: str = "generic",
+    stock: str | None = None,
+) -> dict[str, Any]:
+    """Build JSON response for GET /api/continuity.
+
+    Raises ValueError for an invalid postcode, unknown preset, or malformed
+    stock entry so the handler can answer 400.
+    """
+    cleaned_pc = str(postcode or "").strip()
+    if not is_valid_postcode(cleaned_pc):
+        raise ValueError("Invalid postcode")
+
+    cleaned_preset = str(preset or "").strip() or "generic"
+    parsed_stock = parse_stock(stock)
+
+    now = ensure_aware(ctx.now_fn())
+    lookup = build_lookup_payload(ctx, cleaned_pc)
+    planned_payload = planned_outages_for_postcode(ctx, cleaned_pc)
+    history_payload = build_history_payload(ctx, cleaned_pc, days=365)
+
+    if lookup["status"] in {"not_covered", "unknown"}:
+        assessed = assess_continuity(
+            postcode=cleaned_pc,
+            state=lookup["state"],
+            preset=cleaned_preset,
+            stock=parsed_stock,
+            outages=[],
+            planned=[],
+            history_totals=None,
+            now=now,
+        )
+        if lookup["networks"]:
+            names = ", ".join(str(net["name"]) for net in lookup["networks"])
+            assessed["note"] = (
+                f"Postcode {cleaned_pc} is on {names} (not collected), "
+                "so outage status and history are unknown."
+            )
+        else:
+            assessed["note"] = (
+                f"Postcode {cleaned_pc} is outside known Australian network "
+                "ranges, so outage status and history are unknown."
+            )
+    else:
+        totals = history_payload["totals"]
+        history_totals = {
+            "median_minutes": totals["median_minutes"],
+            "p90_minutes": totals["p90_minutes"],
+            "confidence": history_payload["confidence"],
+            "confidence_label": history_payload["confidence_label"],
+            "window_days": history_payload["window_days"],
+        }
+        assessed = assess_continuity(
+            postcode=cleaned_pc,
+            state=lookup["state"],
+            preset=cleaned_preset,
+            stock=parsed_stock,
+            outages=lookup["outages"],
+            planned=planned_payload["outages"],
+            history_totals=history_totals,
+            now=now,
+        )
+
+    return {
+        "postcode": assessed["postcode"],
+        "state": assessed["state"],
+        "generated_at": assessed["generated_at"],
+        "sample_data": ctx.is_sample_data(),
+        "mode": assessed["mode"],
+        "method": assessed["method"],
+        "business": assessed["business"],
+        "preset_assets": assessed["preset_assets"],
+        "power": assessed["power"],
+        "next_planned": assessed["next_planned"],
+        "outage_clock": assessed["outage_clock"],
+        "assets": assessed["assets"],
+        "risk": assessed["risk"],
+        "actions": assessed["actions"],
+        "timeline": assessed["timeline"],
+        "sources": assessed["sources"],
+        "note": assessed["note"],
+    }
+
+
 def _parse_started_at(rec: dict[str, Any]) -> datetime | None:
     """Parse a stored outage start timestamp; naive values are treated as UTC."""
     raw = rec.get("started_at")
@@ -749,6 +836,9 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/connectivity":
                 self._handle_connectivity(params)
                 return
+            if path == "/api/continuity":
+                self._handle_continuity(params)
+                return
             if path == "/api/snapshots":
                 self._handle_snapshots(params)
                 return
@@ -839,6 +929,22 @@ class OutwatchRequestHandler(BaseHTTPRequestHandler):
                 self.server.context,
                 postcode=raw_pc,
                 has_battery_backup=has_battery,
+            )
+        except ValueError as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+            return
+        self._send_json(HTTPStatus.OK, payload)
+
+    def _handle_continuity(self, params: dict[str, list[str]]) -> None:
+        raw_pc = (params.get("postcode") or [""])[0].strip()
+        raw_preset = (params.get("preset") or [""])[0].strip()
+        raw_stock = (params.get("stock") or [""])[0].strip() or None
+        try:
+            payload = build_continuity_payload(
+                self.server.context,
+                postcode=raw_pc,
+                preset=raw_preset,
+                stock=raw_stock,
             )
         except ValueError as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
